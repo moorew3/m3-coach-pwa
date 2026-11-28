@@ -34,7 +34,7 @@ export async function scanWorkoutScreenshots(files:File[],progress:(message:stri
       try{
         if(image.width<300||image.height<700||image.height/image.width<1.8||image.height/image.width>2.8||image.width*image.height>12_000_000)throw Error("Unsupported screenshot size or orientation.");
         const header=await worker.recognize(crop(image,[.02,.115,.96,.21]));
-        const body=await worker.recognize(crop(image,[.16,.215,.87,.66]));
+        const body=await worker.recognize(crop(image,[.16,.215,.87,.86]));
         workouts.push(parseWorkoutScreenshot(header.data.text,body.data.text,files[i].name));
       }finally{image.close();}
     }
