@@ -26,6 +26,9 @@ jobs:
       - name: Stage first-party on-device MediaPipe pose assets
         run: node scripts/stage-pose-runtime.mjs
 
+      - name: Stage local workout OCR runtime
+        run: node scripts/stage-workout-ocr.mjs
+
       - name: Production build
         run: npm run build
 
