@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { scanWorkoutScreenshots } from "@/v2/browser-workout-ocr";
 import { coachMotionFor } from "@/data/coach-identity";
 import { validateImport, mediaCandidateKey, type ImportedDraft } from "@/v2/workout-import.mjs";
 
@@ -7,15 +8,21 @@ export function WorkoutImport() {
   const [error,setError]=useState("");
   const [mode,setMode]=useState<"standard"|"recovery">("standard");
   const [busy,setBusy]=useState(false);
-  async function load(file:File|undefined) {
-    if(!file)return;
+  const [progress,setProgress]=useState("");
+  async function load(files:File[]) {
+    if(!files.length)return;
+    const file=files[0];
     setError("");setDraft(null);setBusy(true);
     try {
-      if(file.size>2_000_000)throw Error("Choose an extracted FLEX JSON file under 2 MB.");
-      if(!/\.json$/i.test(file.name))throw Error("Image/PDF extraction is not connected yet. Use the FLEX JSON export from the extraction step.");
-      setDraft(validateImport(JSON.parse(await file.text())));
+      if(files.length===1&&/\.json$/i.test(file.name)){
+        if(file.size>2_000_000)throw Error("Choose an extracted FLEX JSON file under 2 MB.");
+        setDraft(validateImport(JSON.parse(await file.text())));
+      }else{
+        const workouts=await scanWorkoutScreenshots(files,setProgress);
+        setDraft(validateImport({schema:"m3-flex-import-draft-v1",workouts}));
+      }
     }catch(err){setError(err instanceof Error?err.message:"Import failed.");}
-    finally{setBusy(false);}
+    finally{setBusy(false);setProgress("");}
   }
   function download(){
     if(!draft)return;
@@ -25,10 +32,11 @@ export function WorkoutImport() {
   }
   return <section className="mt-5 rounded-2xl border border-primary/30 bg-card p-4" data-testid="flex-workout-import">
     <h2 className="text-lg font-bold">Import workout</h2>
-    <p className="mt-1 text-sm text-muted-foreground">Load your extracted FLEX JSON to review every exercise. Screenshot/PDF extraction and automatic video generation are not connected yet. No paid rendering is started.</p>
-    <label className="mt-3 block text-sm font-semibold">Choose extracted workout file
-      <input type="file" accept=".json,application/json" disabled={busy} className="mt-2 block w-full text-sm" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";void load(file);}}/>
+    <p className="mt-1 text-sm text-muted-foreground">Choose your workout screenshots or extracted FLEX JSON. Supported dark workout-list screenshots are read locally on your device; review every row against the source. Other layouts, PDFs and automatic video production are not connected yet. No paid rendering is started.</p>
+    <label className="mt-3 block text-sm font-semibold">Choose workout screenshots or JSON
+      <input type="file" multiple accept=".json,.png,.jpg,.jpeg,.webp,application/json,image/png,image/jpeg,image/webp" disabled={busy} className="mt-2 block w-full text-sm" onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value="";void load(files);}}/>
     </label>
+    {busy&&<p role="status" className="mt-3 text-sm">{progress||"Reading workout…"}</p>}
     {error&&<p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
     {draft&&<div className="mt-4 space-y-3">
       <p role="status" className="font-bold">{draft.workouts} workouts · {draft.exercises} exercises · {draft.sets} sets</p>
@@ -47,7 +55,7 @@ export function WorkoutImport() {
         </div>;
       })}</div>)}
       <button type="button" onClick={download} className="w-full rounded-xl border p-3 font-semibold">Export draft</button>
-      <p className="text-xs text-muted-foreground">Coach session unavailable: prescription, exact equipment, voice and movement approval required. Source approval fields never unlock playback.</p>
+      <p className="text-xs text-muted-foreground">Check all extracted exercise rows against your original screenshots. Coach session unavailable: prescription, exact equipment, voice and movement approval required. Source approval fields never unlock playback.</p>
     </div>}
   </section>;
 }
