@@ -1,0 +1,7 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {parseWorkoutScreenshot} from "../src/v2/workout-screenshot.mjs";
+import {validateImport} from "../src/v2/workout-import.mjs";
+const fixture=[["Workout A Monday\nLast performed: Jan 8, 2024","3 x Incline Bench Press (Dumbbell)\nChest\n2 x Hammer Curl (Dumbbell)\nArms\n3 x Bench Press (Barbell)\nChest\n3 x Incline Curl (Dumbbell)\nArms\n3 x Reverse Fly (Dumbbell)\nShoulders"],["Workout B Wednesday\nLast performed: Dec 29, 2023","3 x Squat (Barbell)\nLegs\n4 x Leg Extension (Machine)\nLegs\n2 x Romanian Deadlift (Barbell)\nBack\n3 x Knee Raise (Captain's Chair)\nCore"],["Workout C Friday\nLast performed: Dec 26, 2023","3 x Overhead Press (Barbell)\nShoulders\n2 x Seated Wide-Grip Row (Cable)\nBack\n3 x Triceps Pushdown (Cable - St...\nArms\n3 x Lateral Raise (Cable)\nShoulders\n2 x Chin Up\nBack"]];
+test("three OCR sample pages retain all rows and historical dates",()=>{const workouts=fixture.map(([h,b])=>parseWorkoutScreenshot(h,b));const d=validateImport({schema:"m3-flex-import-draft-v1",workouts});assert.equal(d.exercises,14);assert.equal(d.sets,39);assert.deepEqual(workouts.map(w=>w.last_performed),["2024-01-08","2023-12-29","2023-12-26"]);assert.equal(workouts[2].exercises[2].equipment,null);assert.equal(workouts[0].exercises[0].reps,null);assert.equal(d.playable,false);});
+test("unrecognized row blocks silent omission",()=>assert.throws(()=>parseWorkoutScreenshot(fixture[0][0],fixture[0][1]+"\nUnreadable row")));
