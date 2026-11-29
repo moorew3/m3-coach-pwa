@@ -46,7 +46,8 @@ import {
 import { readAthletePortrait, saveAthletePortrait } from "@/v2/athlete-portrait";
 import { WorkoutOpeningScene } from "@/v2/workout-opening-scene";
 import { recommendProgression, warmupPlanFor, previousCleanStreak } from "@/v2/progression";
-import { saveV2History, useApp } from "@/lib/store";
+import { saveV2History, useApp, setState, todayKey } from "@/lib/store";
+import { flexSnapshot, flexContextLine, localFlexReply, normalizeFlexProfile } from "@/lib/flex-intelligence";
 import { createV2Session, v2SessionReducer, movementConfirmed, validSupersetPairs, activeSuperset } from "@/v2/session";
 import type { V2Mode, V2Session } from "@/v2/types";
 
@@ -95,6 +96,8 @@ function V2Coach() {
   const [session, dispatch] = useReducer(v2SessionReducer, workout, createV2Session);
   const [hydrated, setHydrated] = useState(false);
   const appState = useApp();
+  const shared = flexSnapshot(appState, todayKey());
+  const [editFlexProfile, setEditFlexProfile] = useState(false);
   const [showOpening, setShowOpening] = useState(false);
   const [openingStarting, setOpeningStarting] = useState(false);
   const [athletePortrait, setAthletePortrait] = useState<string | null>(null);
@@ -597,6 +600,7 @@ function V2Coach() {
       const dialogueBefore = coachDialogue.current.slice(-8);
       const next = session.workout.exercises[session.exerciseIndex + 1];
       const context = {
+        nutrition: flexContextLine(shared),
         workout: session.workout.title,
         exercise: exercise?.name,
         phase: session.phase,
@@ -628,8 +632,7 @@ function V2Coach() {
               ("The camera recorded " + boxer.leadPunches + " completed lead-hand cycles and " +
               boxer.rearPunches + " rear-hand cycles. I cannot verify impact or hidden foot pivot.")
             : null;
-          const line = reply || observed ||
-            "The conversation service did not answer. Try asking again; workout commands and recorded instructions still work.";
+          const line = reply || (/form|camera|how did.*look/i.test(phrase) ? observed : null) || localFlexReply(phrase, shared, session.workout.title, exercise?.name);
           coachDialogue.current = [
             ...coachDialogue.current,
             `Athlete: ${phrase}`,
@@ -657,7 +660,7 @@ function V2Coach() {
     };
   }, [
     session.exerciseIndex, session.workout, session.phase, session.running,
-    session.clearedExerciseIds, session.setResults, session.supersetPairs, session.trainingProfile, session.planConfirmed,
+    session.clearedExerciseIds, session.setResults, session.supersetPairs, session.trainingProfile, session.planConfirmed, appState,
     session.setIndex, exercise?.id, exercise?.motionKey,
     exercise?.name, exercise?.sets, exercise?.reps, targetWeight, voiceOn,
   ]);
@@ -1141,7 +1144,7 @@ function V2Coach() {
                     {flexThinking ? "Preparing your answer…" : lastCoachAnswer}
                   </p>
                   {!flexThinking && lastCoachAnswer && voiceOn && (
-                    <button type="button" onClick={() => void speakCoachReply(lastCoachAnswer)}
+                    <button type="button" onClick={() => void speakThroughLiveFlex(lastCoachAnswer).then(ok => setVoiceError(ok ? null : "Approved live Marcus voice is not connected."))}
                       aria-label="Replay Flex answer"
                       className="mt-3 min-h-10 rounded-lg border border-cyan-300/25 px-3 text-xs font-bold text-cyan-100">
                       Replay answer aloud
@@ -1231,6 +1234,21 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
+              <section className="mt-3 rounded-xl border border-white/10 p-3" aria-label="Shared coaching profile">
+                <p className="text-sm font-bold">Your Flex coaching profile</p>
+                <p className="mt-1 text-xs text-white/65">Strength · martial arts · nutrition · conditioning · mobility · recovery</p>
+                <p className="mt-2 text-xs">{shared.todaySessions} completed FLEX session records today. {shared.nutrition.logged ? shared.nutrition.protein + " g protein logged so far." : "No food logged today."}</p>
+                <div className="mt-2 flex flex-wrap gap-3 text-xs text-cyan-200">
+                  <button type="button" onClick={()=>setEditFlexProfile(!editFlexProfile)}>{editFlexProfile?"Close profile":"Edit goals & equipment"}</button>
+                  <a href="/nutrition" className="underline">Nutrition log</a>
+                  <a href="/progress" className="underline">Progress</a>
+                </div>
+                {editFlexProfile && <div className="mt-2 space-y-2">
+                  {([{key:"goal",label:"Fitness goals"},{key:"equipment",label:"Available equipment"},{key:"foodPreferences",label:"Food preferences"}] as const).map(field=><label key={field.key} className="block text-xs">{field.label}
+                    <textarea maxLength={300} value={appState.flexProfile?.[field.key] ?? ""} onChange={event=>{const value=event.target.value;setState(s=>({...s,flexProfile:{...normalizeFlexProfile(s.flexProfile),[field.key]:value}}));}} className="mt-1 w-full rounded-lg border border-white/10 bg-[#111920] p-2" />
+                  </label>)}
+                </div>}
+              </section>
               {!session.running && <div className="mt-3"><LockedMediaPreview /></div>}
               {savedSupersets.length > 0 && (
                 <button type="button" aria-pressed={session.supersetPairs.length > 0}
