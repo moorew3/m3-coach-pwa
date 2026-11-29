@@ -94,6 +94,8 @@ test("saved adjacent equal-set pair alternates without intra-round rest",()=>{
  tick(75);assert.equal(s.phase,"work");s=v2SessionReducer(s,{type:"complete-set"});tick(8);
  assert.equal(s.exerciseIndex,1);assert.equal(s.phase,"work");assert.equal(s.setIndex,1);
  s=v2SessionReducer(s,{type:"complete-set"});assert.equal(s.exerciseIndex,2);assert.equal(s.completedSetIds.length,4);
+ assert.equal(s.phase,"rest");assert.equal(s.phaseSecondsLeft,75);
+ tick(75);assert.equal(s.phase,"ready");assert.equal(s.running,false);
 });
 test("nonadjacent, unequal or duplicate pairs are rejected",()=>{
  const w={...workout,exercises:[curl,{...curl,id:"b",sets:3},{...curl,id:"c"}]};
