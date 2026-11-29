@@ -14,7 +14,7 @@ import { metricsSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
 import { v2PatternFor } from "@/lib/vision/patterns";
 import {
   repsIn, setCommandHandler, setConversationHandler, startListening,
-  stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn,
+  stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn, setStrictFlexCommands,
 } from "@/lib/voice-commands";
 import { V2_VIEWPOINTS, V2_WORKOUTS, viewpointFor } from "@/v2/catalog";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
@@ -120,6 +120,8 @@ function V2Coach() {
   // steps or equipment. The provider/voice remains mounted in either mode.
   const [showTalkingFace, setShowTalkingFace] = useState(false);
   const voiceControl = useVoiceControl();
+  const [actualMotionPlaying, setActualMotionPlaying] = useState(false);
+  const maySwitchWorkout = !session.running && (session.phase === "complete" || (session.phase === "ready" && !session.completedSetIds.length));
   const [liveCue, setLiveCue] = useState<string | null>(null);
   // Conversation transcripts belong beside the workout, never as subtitles
   // covering the moving coach. Preserve answers when an exercise cue changes.
@@ -260,11 +262,18 @@ function V2Coach() {
     setLiveCue(null);
   }, [session.exerciseIndex, session.workout.id]);
 
-  useEffect(() => () => {
-    stopMarcusCue();
-    stopListening();
-    stopDetailedExerciseSpeech();
-    stopFridayPremiumCue();
+  useEffect(() => {
+    setStrictFlexCommands(true);
+    return () => {
+      setStrictFlexCommands(false);
+      stopMarcusCue();
+      stopMarcusTrainer();
+      stopListening();
+      stopDetailedExerciseSpeech();
+      stopFridayPremiumCue();
+      stopCoachReply();
+      interruptLiveFlex();
+    };
   }, []);
 
   useEffect(() => {
@@ -765,7 +774,7 @@ function V2Coach() {
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
     speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking,
-    demonstrating: Boolean(stageMedia && videoPlaying),
+    demonstrating: Boolean(showCoach && stageMedia && videoPlaying && actualMotionPlaying && !realTimeRigReady),
     listening: voiceControl.listening,
   });
 
@@ -819,13 +828,15 @@ function V2Coach() {
           <button
             type="button"
             onClick={() => {
+              if (!maySwitchWorkout) return;
               const boxing = V2_WORKOUTS.find((item) => item.id === "boxing-kickboxing");
               if (!boxing) return;
               setWorkoutId(boxing.id);
               dispatch({ type: "reset", workout: boxing });
               dispatch({ type: "set-mode", mode: "shadow" });
             }}
-            className="min-h-11 max-w-[48%] rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-[11px] font-black uppercase leading-tight tracking-wide text-cyan-200"
+            disabled={!maySwitchWorkout}
+            className="min-h-11 max-w-[48%] rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-[11px] font-black uppercase leading-tight tracking-wide text-cyan-200 disabled:opacity-40"
           >
             Boxing + Kickboxing
           </button>
@@ -848,12 +859,14 @@ function V2Coach() {
           <button
             type="button"
             onClick={() => {
+              if (!maySwitchWorkout) return;
               const day = originalWorkoutForToday();
               setWorkoutId(day.id);
               dispatch({ type: "reset", workout: day });
               setLiveCue("Original " + day.title + " workout loaded. Press Start when ready.");
             }}
-            className="min-h-11 rounded-xl bg-cyan-300 px-4 text-xs font-black text-black"
+            disabled={!maySwitchWorkout}
+            className="min-h-11 rounded-xl bg-cyan-300 px-4 text-xs font-black text-black disabled:opacity-40"
           >
             Load today's FULL workout
           </button>
@@ -893,6 +906,7 @@ function V2Coach() {
                 key={stageMedia.url}
                 url={stageMedia.url}
                 playing={showCoach && videoPlaying}
+                onPlaybackChange={setActualMotionPlaying}
                 rate={videoRate}
                 stableFraming={stableCoachFraming}
                 cycleKey={`${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase === "rest" ? "rest" : "work"}`}
@@ -1179,7 +1193,7 @@ function V2Coach() {
                     {voiceControl.listening ? `Stop ${FLEX_NAME} listening` : `Enable ${FLEX_NAME} listening`}
                   </button>
                   <p className="mt-2 text-[11px] leading-relaxed text-white/45">
-                    Start or Resume enables hands-free listening with microphone permission. Ask “Flex, how do I do this?” Android recognition restarts after silence while the page is open; background listening depends on phone restrictions.
+                    Start or Resume enables hands-free listening with microphone permission. Say “Flex, next exercise” or ask “Flex, what should I eat today?” Plain pause and stop commands also work. Android may restart recognition after silence. Your browser may process speech online; background listening is not guaranteed.
                   </p>
                   {voiceControl.heard && (
                     <p className="mt-1 text-[11px] text-cyan-200">
@@ -1206,7 +1220,7 @@ function V2Coach() {
                 <input
                   value={flexQuestion}
                   onChange={(event) => setFlexQuestion(event.target.value)}
-                  placeholder="Ask Flex anything about this workout…"
+                  placeholder="Ask Flex about training, meals or recovery…"
                   aria-label="Ask Flex"
                   className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-3 text-xs text-white outline-none placeholder:text-white/35 focus:border-cyan-300/50"
                 />
@@ -1228,7 +1242,9 @@ function V2Coach() {
                 Workout
                 <select
                   value={workoutId}
+                  disabled={!maySwitchWorkout}
                   onChange={(event) => {
+                    if (!maySwitchWorkout) return;
                     const nextWorkout = ALL_V2_WORKOUTS.find((w) => w.id === event.target.value) ??
                       originalWorkoutForToday();
                     setWorkoutId(nextWorkout.id);
