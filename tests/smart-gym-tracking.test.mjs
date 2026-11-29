@@ -45,3 +45,20 @@ test("suspend retains finished reps but discards an unfinished rep", () => {
   a.suspend();
   assert.equal(feed(a,[80,170]).reps,1);
 });
+
+test("full visible curl is verified on both sides", () => {
+  assert.equal(feed(new MoveAnalyzer("curl"),[170,120,45,80,170]).verifiedReps,1);
+});
+test("partial curl is observed but not verified", () => {
+  const result=feed(new MoveAnalyzer("curl"),[170,110,100,120,140,170]);
+  assert.equal(result.reps,1);
+  assert.equal(result.verifiedReps,0);
+});
+test("one arm alone cannot verify a bilateral rep", () => {
+  const frames=[170,120,45,80,170].map(angle => {
+    const p=pose(angle);p[16]=pose(170)[16];return p;
+  });
+  const result=feed(new MoveAnalyzer("curl"),frames);
+  assert.equal(result.reps,1);
+  assert.equal(result.verifiedReps,0);
+});
