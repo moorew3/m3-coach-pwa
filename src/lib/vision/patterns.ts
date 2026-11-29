@@ -77,3 +77,23 @@ export function patternFor(exerciseId?: string): PatternId | null {
   for (const [re, id] of KEYWORDS) if (re.test(exerciseId)) return id;
   return null;
 }
+
+/** V2 uses only explicitly matched movement geometry. Generic keyword
+ * guesses cannot distinguish leg curls, compound steps, or lying presses. */
+const V2_EXACT: Readonly<Record<string, PatternId>> = {
+  squat: "squat", backSquat: "squat", gobletSquat: "squat",
+  gobletSquatToBench: "squat", squatToBench: "squat",
+  bulgarianSplitSquat: "lunge", splitSquat: "lunge", reverseLunge: "lunge",
+  dumbbellCurl: "curl", hammerCurl: "curl",
+  seatedRow: "row", chestSupportedRow: "row", latPulldown: "row",
+  bandPulldown: "row", bentOverRow: "row",
+  shoulderPress: "press", inclinePress: "press", benchPress: "press",
+  inclineDumbbellPress: "press", chestPress: "press",
+  tricepsPressdown: "press", tricepPushdown: "press",
+  lateralRaise: "raise", frontRaise: "raise",
+  cablePunch: "punch",
+};
+
+export function v2PatternFor(motionKey?: string): PatternId | null {
+  return motionKey && Object.hasOwn(V2_EXACT, motionKey) ? V2_EXACT[motionKey] : null;
+}
