@@ -262,6 +262,26 @@ function Progress() {
       )}
 
       <section className="mt-5">
+        <h2 className="mb-3 text-lg font-bold uppercase">FLEX coach session history</h2>
+        {!(state.v2History?.length) && <p className="text-sm text-muted-foreground">Completed V2 sessions will appear here.</p>}
+        <ul className="space-y-3">
+          {(state.v2History ?? []).map((record) => (
+            <li key={record.date + ":" + record.workoutId} className="surface-card rounded-2xl p-4">
+              <h3 className="font-bold">{record.title}</h3>
+              <p className="text-xs text-muted-foreground">{record.date} · {Math.round(record.elapsedSeconds / 60)} min</p>
+              {record.exercises.map((ex) => (
+                <p key={ex.id} className="mt-2 text-sm">
+                  {ex.name} {ex.weight > 0 ? " · " + ex.weight + " lb" : ""}
+                  <span className="block text-xs text-muted-foreground">
+                    {ex.sets.map((set) => set.reps == null ? "—" : String(set.reps) + " reps").join(" / ")}
+                  </span>
+                </p>
+              ))}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="mt-5">
         <h2 className="mb-3 text-lg font-bold uppercase">Workout history</h2>
         {notice && <p className="mb-3 rounded-xl bg-elevated p-3 text-sm text-accent">{notice}</p>}
         {history.length === 0 && (
