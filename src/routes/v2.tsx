@@ -46,7 +46,7 @@ import { readAthletePortrait, saveAthletePortrait } from "@/v2/athlete-portrait"
 import { WorkoutOpeningScene } from "@/v2/workout-opening-scene";
 import { recommendProgression, warmupPlanFor, previousCleanStreak } from "@/v2/progression";
 import { saveV2History, useApp } from "@/lib/store";
-import { createV2Session, v2SessionReducer } from "@/v2/session";
+import { createV2Session, v2SessionReducer, movementConfirmed } from "@/v2/session";
 import type { V2Mode, V2Session } from "@/v2/types";
 
 export const Route = createFileRoute("/v2")({
@@ -454,7 +454,7 @@ function V2Coach() {
         case "start":
         case "resume":
           dispatch({ type: "start" });
-          setLiveCue("Workout resumed.");
+          setLiveCue(movementConfirmed(session) ? "Workout resumed." : "Confirm this movement is within your cleared exercise plan before starting.");
           return;
         case "pause":
           stopCoachReply();
@@ -707,6 +707,11 @@ function V2Coach() {
 
   const startFromOpening = async () => {
     if (openingStarting) return;
+    if (!movementConfirmed(session)) {
+      dismissOpening();
+      setLiveCue("Review and confirm the movement before starting.");
+      return;
+    }
     setOpeningStarting(true);
     setVoiceError(null);
     // Start Workout is the only opening-scene exit and also unlocks audio.
@@ -844,6 +849,16 @@ function V2Coach() {
           </p>
         )}
 
+        {!movementConfirmed(session) && session.phase !== "complete" && (
+          <section className="mt-3 rounded-xl border border-amber-300/30 bg-amber-300/5 p-3" aria-label="Movement readiness">
+            <p className="text-sm font-bold">Review before training: {exercise?.name}</p>
+            <p className="mt-1 text-xs text-white/70">Only continue if this exact movement, equipment and load are allowed under your current exercise restrictions. If unsure, skip it and check with your clinician. The coach cannot determine medical clearance.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => dispatch({ type: "confirm-movement", workoutId: session.workout.id, exerciseIndex: session.exerciseIndex })} className="min-h-11 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black">Confirm movement is permitted</button>
+              <button type="button" onClick={() => dispatch({ type: "skip-exercise" })} className="min-h-11 rounded-lg border border-white/20 px-3 text-xs font-bold">Skip movement</button>
+            </div>
+          </section>
+        )}
         <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
           <section className="relative h-[78dvh] min-h-[520px] max-h-[760px] self-start overflow-hidden rounded-3xl border border-white/10 bg-[#070c12]">
             <LiveFlexProvider
@@ -945,7 +960,7 @@ function V2Coach() {
                     <button
                       type="button"
                       onClick={toggleWorkout}
-                      disabled={session.phase === "complete"}
+                      disabled={session.phase === "complete" || (!session.running && !movementConfirmed(session))}
                       className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-cyan-300 px-4 text-xs font-black uppercase text-black disabled:opacity-35"
                       aria-label={session.running ? "Pause workout" : "Start workout"}
                     >
@@ -955,7 +970,7 @@ function V2Coach() {
                     <button
                       type="button"
                       onClick={() => dispatch({ type: "complete-set" })}
-                      disabled={session.phase !== "work"}
+                      disabled={session.phase !== "work" || !session.running}
                       className="grid size-11 place-items-center rounded-xl bg-white/15 disabled:opacity-35"
                       aria-label="Complete set and advance"
                     >
