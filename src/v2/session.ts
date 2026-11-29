@@ -8,6 +8,8 @@ export type V2Action =
   | { type: "set-reps"; exerciseId: string; setIndex: number; reps: number | null }
   | { type: "set-form"; exerciseId: string; setIndex: number; cleanForm: boolean | null }
   | { type: "start" }
+  | { type: "confirm-movement"; workoutId: string; exerciseIndex: number }
+  | { type: "skip-exercise" }
   | { type: "pause" }
   | { type: "tick" }
   | { type: "complete-set" }
@@ -26,6 +28,7 @@ export function createV2Session(workout: V2Workout): V2Session {
     phaseSecondsLeft: null,
     running: false,
     completedSetIds: [],
+    clearedExerciseIds: [],
     targetWeights: {},
     setResults: {},
   };
@@ -47,7 +50,13 @@ export function cameraAutoTarget(exercise?: V2Exercise): number | null {
   return low >= 1 && high >= low && high <= 50 ? low : null;
 }
 
+export function movementConfirmed(session: V2Session): boolean {
+  const exercise = session.workout.exercises[session.exerciseIndex];
+  return Boolean(exercise && session.clearedExerciseIds?.includes(exercise.id));
+}
+
 function beginWork(session: V2Session): V2Session {
+  if (!movementConfirmed(session)) return { ...session, phase: "ready", running: false, phaseSecondsLeft: null };
   const exercise = session.workout.exercises[session.exerciseIndex];
   return {
     ...session,
@@ -108,34 +117,32 @@ function updateSetEntry(
 export function v2SessionReducer(session: V2Session, action: V2Action): V2Session {
   switch (action.type) {
     case "restore":
-      return { ...action.session, running: false };
+      return { ...action.session, running: false, clearedExerciseIds: [] };
     case "set-mode":
       return { ...session, mode: action.mode };
     case "select-exercise": {
       if (action.exerciseIndex < 0 || action.exerciseIndex >= session.workout.exercises.length) {
         return session;
       }
-      const selected = session.workout.exercises[action.exerciseIndex];
-      // Browsing exercises during an active workout must not silently pause the
-      // session. Keep the workout live and start the selected movement at set 1.
-      // When already paused/not started, selection remains a READY preview.
-      return session.running
-        ? {
-            ...session,
-            exerciseIndex: action.exerciseIndex,
-            setIndex: 0,
-            phase: "work",
-            phaseSecondsLeft: selected?.seconds ?? null,
-            running: true,
-          }
-        : {
-            ...session,
-            exerciseIndex: action.exerciseIndex,
-            setIndex: 0,
-            phase: "ready",
-            phaseSecondsLeft: null,
-            running: false,
-          };
+      // Selecting a movement is preview only. No automatic start or implicit clearance.
+      return {
+        ...session, exerciseIndex: action.exerciseIndex, setIndex: 0,
+        phase: "ready", phaseSecondsLeft: null, running: false,
+      };
+    }
+    case "confirm-movement": {
+      if (session.running || session.phase === "complete" ||
+          action.workoutId !== session.workout.id || action.exerciseIndex !== session.exerciseIndex) return session;
+      const exercise = session.workout.exercises[session.exerciseIndex];
+      if (!exercise || movementConfirmed(session)) return session;
+      return { ...session, clearedExerciseIds: [...(session.clearedExerciseIds ?? []), exercise.id] };
+    }
+    case "skip-exercise": {
+      if (session.phase === "complete") return session;
+      if (session.exerciseIndex + 1 >= session.workout.exercises.length)
+        return { ...session, phase: "complete", running: false, phaseSecondsLeft: null };
+      return { ...session, exerciseIndex: session.exerciseIndex + 1, setIndex: 0,
+        phase: "ready", running: false, phaseSecondsLeft: null };
     }
     case "set-target-weight":
       return {
@@ -152,6 +159,7 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
         cleanForm: action.cleanForm,
       });
     case "start":
+      if (session.phase === "complete" || !movementConfirmed(session)) return session;
       return session.phase === "ready" ? beginWork(session) : { ...session, running: true };
     case "pause":
       return { ...session, running: false };
@@ -173,7 +181,7 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
     case "camera-complete": {
       const exercise = session.workout.exercises[session.exerciseIndex];
       const target = cameraAutoTarget(exercise);
-      if (!session.running || session.phase !== "work" || target === null ||
+      if (!session.running || session.phase !== "work" || !movementConfirmed(session) || target === null ||
           action.workoutId !== session.workout.id || action.exerciseIndex !== session.exerciseIndex ||
           action.setIndex !== session.setIndex || !Number.isInteger(action.reps) ||
           action.reps !== target || session.completedSetIds.includes(setKey(session))) return session;
@@ -183,13 +191,14 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
       return advance({ ...logged, completedSetIds: [...logged.completedSetIds, setKey(session)] });
     }
     case "complete-set": {
+      if (!session.running || session.phase !== "work" || !movementConfirmed(session)) return session;
       const completedSetIds = session.completedSetIds.includes(setKey(session))
         ? session.completedSetIds
         : [...session.completedSetIds, setKey(session)];
       return advance({ ...session, completedSetIds });
     }
     case "next":
-      return advance(session);
+      return session.running && session.phase === "work" && movementConfirmed(session) ? advance(session) : session;
     case "reset":
       return createV2Session(action.workout);
   }
