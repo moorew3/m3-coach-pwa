@@ -27,3 +27,22 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Compile production application without external media downloads or paid services
         run: npx --no-install vite build
+
+      - name: Install isolated browser test runner
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
+          npx --no-install playwright install --with-deps chromium
+      - name: Verify actual app in mobile browser
+        env:
+          FLEX_ALLOW_METERED_COACH: "false"
+          PORT: "3000"
+          HOST: "127.0.0.1"
+        run: |
+          node .output/server/index.mjs > /tmp/flex-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; cat /tmp/flex-server.log' EXIT
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3000/v2 >/dev/null; then break; fi
+            sleep 1
+          done
+          node tests/flex-browser-smoke.mjs
