@@ -11,13 +11,13 @@ export function normalizeFlexProfile(value: Partial<FlexProfile> | undefined): F
 
 /** Existing store is the sole source. No assumed meals, measured calories,
  * clinical clearance or automatically fabricated training records. */
-export function flexSnapshot(state: AppState, date: string) {
+export function flexSnapshot(state: AppState, date: string, workoutDate = date) {
   const profile = normalizeFlexProfile(state.flexProfile);
   const day = state.nutrition[date];
   const entries = day?.entries ?? [];
   const sum = (key: "cal"|"protein"|"carbs"|"fat") => entries.reduce((n,e)=>n+(Number.isFinite(e[key]) && e[key]>=0 ? e[key] : 0),0);
-  const history = (state.v2History ?? []).filter(r=>r.date<=date).slice().sort((a,b)=>b.date.localeCompare(a.date));
-  const today = history.filter(r=>r.date===date);
+  const history = (state.v2History ?? []).filter(r=>r.date<=workoutDate).slice().sort((a,b)=>b.date.localeCompare(a.date));
+  const today = history.filter(r=>r.date===workoutDate);
   const recent = history.slice(0,6).map(r=>({date:r.date,title:r.title,minutes:Math.round(r.elapsedSeconds/60)}));
   const trainingDay = day?.trainingDay ?? (today.length>0 ? true : undefined);
   const target = trainingDay===undefined ? null : trainingDay ? state.targets.trainingCal : state.targets.restCal;
