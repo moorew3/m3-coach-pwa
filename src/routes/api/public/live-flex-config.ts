@@ -24,6 +24,12 @@ export const Route = createFileRoute("/api/public/live-flex-config")({
   server: {
     handlers: {
       GET: async ({ request }) => {
+        if (process.env["FLEX_ALLOW_METERED_COACH"] !== "true") {
+          return new Response(JSON.stringify({
+            provider: "none", did: { configured: false, agentId: null, clientKey: null },
+            liveavatar: { configured: false }, marcusTts: { configured: false, voiceId: "0fadce1e82af494a93873aa38ea8d106" },
+          }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+        }
         const didAgentId = normalizeDidEmbedValue(
           process.env["DID_AGENT_ID"],
           "data-agent-id",
