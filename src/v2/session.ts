@@ -1,4 +1,4 @@
-import type { V2Mode, V2Session, V2Workout } from "./types";
+import type { V2Exercise, V2Mode, V2Session, V2Workout } from "./types";
 
 export type V2Action =
   | { type: "restore"; session: V2Session }
@@ -11,6 +11,7 @@ export type V2Action =
   | { type: "pause" }
   | { type: "tick" }
   | { type: "complete-set" }
+  | { type: "camera-complete"; workoutId: string; exerciseIndex: number; setIndex: number; reps: number }
   | { type: "next" }
   | { type: "reset"; workout: V2Workout };
 
@@ -32,6 +33,19 @@ export function createV2Session(workout: V2Workout): V2Session {
 
 const setKey = (session: V2Session) =>
   `${session.workout.exercises[session.exerciseIndex]?.id ?? "done"}:${session.setIndex}`;
+
+/** Initial pilot: explicit bilateral curl prescriptions only. A range uses its
+ * minimum, visibly disclosed before opt-in; timed/per-side work stays manual. */
+export function cameraAutoTarget(exercise?: V2Exercise): number | null {
+  if (!exercise || exercise.category !== "strength" || exercise.seconds ||
+      !["dumbbellCurl", "hammerCurl"].includes(exercise.motionKey) ||
+      /alternat|single|one.arm|unilateral|assisted|each.side|per.side/i.test(exercise.name)) return null;
+  const match = exercise.reps?.trim().match(/^(\d+)(?:\s*[-–]\s*(\d+))?(?:\s+reps?)?$/i);
+  if (!match) return null;
+  const low = Number(match[1]);
+  const high = Number(match[2] ?? match[1]);
+  return low >= 1 && high >= low && high <= 50 ? low : null;
+}
 
 function beginWork(session: V2Session): V2Session {
   const exercise = session.workout.exercises[session.exerciseIndex];
@@ -155,6 +169,18 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
         return advance({ ...next, completedSetIds });
       }
       return next;
+    }
+    case "camera-complete": {
+      const exercise = session.workout.exercises[session.exerciseIndex];
+      const target = cameraAutoTarget(exercise);
+      if (!session.running || session.phase !== "work" || target === null ||
+          action.workoutId !== session.workout.id || action.exerciseIndex !== session.exerciseIndex ||
+          action.setIndex !== session.setIndex || !Number.isInteger(action.reps) ||
+          action.reps !== target || session.completedSetIds.includes(setKey(session))) return session;
+      const existing = session.setResults[exercise.id]?.[session.setIndex];
+      if (existing?.reps != null) return session;
+      const logged = updateSetEntry(session, exercise.id, session.setIndex, { reps: action.reps });
+      return advance({ ...logged, completedSetIds: [...logged.completedSetIds, setKey(session)] });
     }
     case "complete-set": {
       const completedSetIds = session.completedSetIds.includes(setKey(session))
