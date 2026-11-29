@@ -308,6 +308,20 @@ export interface Settings {
   incUpperComp: number;
   incLower: number;
 }
+/** V2 completed workout summaries share the existing persistence store. */
+export interface V2HistoryRecord {
+  date: string;
+  workoutId: string;
+  title: string;
+  elapsedSeconds: number;
+  exercises: {
+    id: string;
+    name: string;
+    weight: number;
+    sets: { reps: number | null; cleanForm: boolean | null }[];
+  }[];
+}
+
 export interface AppState {
   startDate: string;
   days: Record<number, DayLog>;
@@ -323,6 +337,7 @@ export interface AppState {
   /** Exercise variation keys with adaptive suggestions turned off. */
   adaptiveOff: string[];
   savedWorkouts: SavedWorkout[];
+  v2History?: V2HistoryRecord[];
   userAvatar: UserAvatarPreference;
 }
 
@@ -369,6 +384,7 @@ export const defaultState: AppState = {
   warmupPrefs: {},
   adaptiveOff: [],
   savedWorkouts: [],
+  v2History: [],
   userAvatar: { kind: "default" },
 };
 
@@ -452,6 +468,7 @@ function merge(parsed: Partial<AppState>): AppState {
     warmupPrefs: parsed.warmupPrefs ?? {},
     adaptiveOff: parsed.adaptiveOff ?? [],
     savedWorkouts: parsed.savedWorkouts ?? [],
+    v2History: Array.isArray(parsed.v2History) ? parsed.v2History : [],
     userAvatar: parsed.userAvatar ?? { kind: "default" },
   };
 }
@@ -485,6 +502,19 @@ export function setState(updater: (s: AppState) => AppState) {
   state = updater(state);
   persist();
   emit();
+}
+
+export function saveV2History(record: V2HistoryRecord) {
+  hydrate();
+  const history = state.v2History ?? [];
+  const previous = history.find((item) => item.date === record.date && item.workoutId === record.workoutId);
+  if (JSON.stringify(previous) === JSON.stringify(record)) return;
+  setState((s) => ({
+    ...s,
+    v2History: [...(s.v2History ?? []).filter((item) =>
+      item.date !== record.date || item.workoutId !== record.workoutId), record]
+      .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 180),
+  }));
 }
 
 export function useApp(): AppState {
