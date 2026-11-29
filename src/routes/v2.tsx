@@ -275,7 +275,6 @@ function V2Coach() {
   const exercise = session.workout.exercises[session.exerciseIndex];
   const viewpoint = viewpointFor(session.mode);
   const media = approvedCoachMedia(exercise);
-  const recoveredMedia = media ? undefined : recoveredMotionFor(exercise);
   const preload = nextApprovedCoachMedia(session.workout.exercises, session.exerciseIndex);
   useEffect(() => {
     if (!hydrated) return;
@@ -295,6 +294,7 @@ function V2Coach() {
   const progression =
     exercise?.category === "strength" &&
     completedResults.length === exercise.sets &&
+    Array.from({ length: exercise.sets }, (_, index) => session.completedSetIds.includes(exercise.id + ":" + index)).every(Boolean) &&
     targetWeight > 0
       ? recommendProgression({
           exercise,
@@ -729,9 +729,8 @@ function V2Coach() {
   const glasses = session.mode === "glasses";
   const isFighterMovement = exercise?.category === "boxing" || exercise?.category === "kickboxing";
   const guardClip = isFighterMovement ? coachMotionFor("guardReset") : undefined;
-  const stageMedia = session.phase === "rest" && guardClip ? guardClip : (media ?? recoveredMedia);
+  const stageMedia = session.phase === "rest" && guardClip ? guardClip : media;
   const stableCoachFraming = exercise?.motionKey === "hamstringCurl";
-  const stageUsesRecovered = Boolean(!media && recoveredMedia && stageMedia === recoveredMedia);
   const stagePreloadUrl = isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
@@ -862,11 +861,7 @@ function V2Coach() {
                 cycleKey={`${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase === "rest" ? "rest" : "work"}`}
                 preloadUrl={stagePreloadUrl}
                 className="absolute inset-x-0 top-[90px] bottom-[124px] w-full lg:top-[72px] lg:bottom-[118px]"
-                label={
-                  stageUsesRecovered
-                    ? `Motion demo of ${exercise?.name ?? "movement"}`
-                    : `Approved coach demonstrating ${exercise?.name ?? "movement"}`
-                }
+                label={`Approved coach demonstrating ${exercise?.name ?? "movement"}`}
               />
             )}
             {showCoach && !realTimeRigReady && !stageMedia && (
@@ -874,7 +869,12 @@ function V2Coach() {
                 className="absolute inset-0 bg-[#070c12]"
                 data-testid="motion-pending-stage"
                 aria-label={`Approved motion pending for ${exercise?.name ?? "movement"}`}
-              />
+              >
+                <div className="absolute inset-x-4 top-1/3 rounded-xl border border-white/15 bg-black/60 p-4 text-center">
+                  <p className="font-bold">Approved demonstration pending</p>
+                  <p className="mt-2 text-sm text-white/65">Follow the written setup only if you already know the exercise and have clearance. No substitute trainer will be shown.</p>
+                </div>
+              </div>
             )}
             {glasses && !realTimeRigReady && (
               <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_center,#142630,#05090d_65%)]">
@@ -1206,10 +1206,10 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
-              {session.workout.exercises.some((item) => !approvedCoachMedia(item) && !recoveredMotionFor(item)) && (
+              {session.workout.exercises.some((item) => !approvedCoachMedia(item)) && (
                 <p role="status" className="mt-2 text-xs text-amber-200">
-                  Moving demos still missing: {session.workout.exercises
-                    .filter((item) => !approvedCoachMedia(item) && !recoveredMotionFor(item))
+                  Approved moving demos still missing: {session.workout.exercises
+                    .filter((item) => !approvedCoachMedia(item))
                     .map((item) => item.name).join(", ")}. These exercises remain in your workout.
                 </p>
               )}
@@ -1231,7 +1231,7 @@ function V2Coach() {
                       {approved ? (
                         <Check className="size-4 shrink-0 text-emerald-300" />
                       ) : recovered ? (
-                        <span className="shrink-0 rounded-full bg-amber-300/10 px-2 py-1 text-[9px] font-black text-amber-200">Motion demo</span>
+                        <span className="shrink-0 rounded-full bg-amber-300/10 px-2 py-1 text-[9px] font-black text-amber-200">Identity review</span>
                       ) : (
                         <span className="shrink-0 rounded-full border border-white/10 px-2 py-1 text-[9px] font-black text-white/45">Motion pending</span>
                       )}
