@@ -28,6 +28,8 @@ export type Phase = "idle" | "top" | "lowering" | "bottom" | "rising";
 export interface MoveMetrics {
   pattern: PatternId;
   reps: number;
+  /** Complete, non-partial repetitions seen on both sides. Not a safety assessment. */
+  verifiedReps: number;
   phase: Phase;
   /** Key joint angle right now, degrees. */
   angle: number;
@@ -165,6 +167,7 @@ interface SideState {
   downMs: number;
   upMs: number;
   reps: number;
+  verifiedReps: number;
   lastRom: number;
   romSum: number;
 }
@@ -178,6 +181,7 @@ const blankSide = (): SideState => ({
   downMs: 0,
   upMs: 0,
   reps: 0,
+  verifiedReps: 0,
   lastRom: 0,
   romSum: 0,
 });
@@ -326,6 +330,7 @@ export class MoveAnalyzer {
     if (extended) {
       st.upMs = now - st.start;
       st.reps += 1;
+      if (!st.partial && st.downMs >= 150 && st.upMs >= 150) st.verifiedReps += 1;
       st.lastRom = Math.abs((s.contractedIsLow ? s.open : s.deep) - st.extreme);
       st.romSum += st.lastRom;
       st.phase = "top";
@@ -411,6 +416,7 @@ export class MoveAnalyzer {
     return {
       pattern: this.pattern,
       reps,
+      verifiedReps: Math.min(this.left.verifiedReps, this.right.verifiedReps),
       phase: this.conf < 0.55 ? "idle" : this.phase(),
       angle: Math.round(this.angleNow),
       rom: Math.round(Math.max(this.left.lastRom, this.right.lastRom)),
@@ -428,6 +434,7 @@ export class MoveAnalyzer {
 export const emptyMetrics = (pattern: PatternId): MoveMetrics => ({
   pattern,
   reps: 0,
+  verifiedReps: 0,
   phase: "idle",
   angle: 0,
   rom: 0,
