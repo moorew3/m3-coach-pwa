@@ -8,6 +8,8 @@ export type V2Action =
   | { type: "set-reps"; exerciseId: string; setIndex: number; reps: number | null }
   | { type: "set-form"; exerciseId: string; setIndex: number; cleanForm: boolean | null }
   | { type: "start" }
+  | { type: "set-training-profile"; profile: "general" | "recovery" }
+  | { type: "confirm-plan"; workoutId: string }
   | { type: "confirm-movement"; workoutId: string; exerciseIndex: number }
   | { type: "skip-exercise" }
   | { type: "configure-supersets"; pairs: { a: string; b: string }[] }
@@ -30,6 +32,8 @@ export function createV2Session(workout: V2Workout): V2Session {
     running: false,
     completedSetIds: [],
     clearedExerciseIds: [],
+    trainingProfile: "general",
+    planConfirmed: false,
     supersetPairs: [],
     targetWeights: {},
     setResults: {},
@@ -54,7 +58,7 @@ export function cameraAutoTarget(exercise?: V2Exercise): number | null {
 
 export function movementConfirmed(session: V2Session): boolean {
   const exercise = session.workout.exercises[session.exerciseIndex];
-  return Boolean(exercise && session.clearedExerciseIds?.includes(exercise.id));
+  return Boolean(exercise && ((session.trainingProfile === "general" && session.planConfirmed) || session.clearedExerciseIds?.includes(exercise.id)));
 }
 
 function beginWork(session: V2Session): V2Session {
@@ -157,7 +161,7 @@ function updateSetEntry(
 export function v2SessionReducer(session: V2Session, action: V2Action): V2Session {
   switch (action.type) {
     case "restore":
-      return { ...action.session, running: false, clearedExerciseIds: [], supersetPairs: validSupersetPairs(action.session.workout, action.session.supersetPairs) };
+      return { ...action.session, running: false, clearedExerciseIds: [], planConfirmed: false, trainingProfile: action.session.trainingProfile === "general" ? "general" : "recovery", supersetPairs: validSupersetPairs(action.session.workout, action.session.supersetPairs) };
     case "set-mode":
       return { ...session, mode: action.mode };
     case "select-exercise": {
@@ -175,8 +179,15 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
     case "configure-supersets": {
       if (session.running || session.phase !== "ready" || session.completedSetIds.length) return session;
       return { ...session, supersetPairs: validSupersetPairs(session.workout, action.pairs),
-        exerciseIndex: 0, setIndex: 0, clearedExerciseIds: [] };
+        exerciseIndex: 0, setIndex: 0, clearedExerciseIds: [], planConfirmed: false };
     }
+    case "set-training-profile":
+      if (session.running || session.phase === "complete" || session.trainingProfile === action.profile) return session;
+      return { ...session, trainingProfile: action.profile, planConfirmed: false, clearedExerciseIds: [] };
+    case "confirm-plan":
+      if (session.running || session.phase === "complete" || session.trainingProfile !== "general" ||
+          action.workoutId !== session.workout.id) return session;
+      return { ...session, planConfirmed: true };
     case "confirm-movement": {
       if (session.running || session.phase === "complete" ||
           action.workoutId !== session.workout.id || action.exerciseIndex !== session.exerciseIndex) return session;
@@ -249,6 +260,6 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
     case "next":
       return session.running && session.phase === "work" && movementConfirmed(session) ? advance(session) : session;
     case "reset":
-      return createV2Session(action.workout);
+      return { ...createV2Session(action.workout), trainingProfile: session.trainingProfile };
   }
 }
