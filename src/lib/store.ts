@@ -10,6 +10,7 @@ import { TOTAL_DAYS, findExercise } from "@/data/program";
 import { bootCloud, queueCloudPush, registerStateBridge } from "@/lib/cloud";
 import { playTone } from "@/lib/coach-voice";
 import { normalizeFlexProfile, EMPTY_FLEX_PROFILE, type FlexProfile } from "./flex-intelligence";
+import type { FlexDailyCheck } from "./flex-daily-plan";
 
 export type SetFeel = "easy" | "good" | "hard" | "form" | "pain";
 
@@ -340,6 +341,7 @@ export interface AppState {
   savedWorkouts: SavedWorkout[];
   v2History?: V2HistoryRecord[];
   flexProfile?: FlexProfile;
+  flexDailyCheck?: FlexDailyCheck;
   userAvatar: UserAvatarPreference;
 }
 
