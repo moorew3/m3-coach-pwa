@@ -464,6 +464,7 @@ function V2Coach() {
       switch (command) {
         case "start":
         case "resume":
+          if (daily.status === "stop") { setLiveCue(daily.detail); return; }
           dispatch({ type: "start" });
           setLiveCue(movementConfirmed(session) ? "Workout resumed." : "Review your workout or movement before starting.");
           return;
@@ -634,7 +635,7 @@ function V2Coach() {
               ("The camera recorded " + boxer.leadPunches + " completed lead-hand cycles and " +
               boxer.rearPunches + " rear-hand cycles. I cannot verify impact or hidden foot pivot.")
             : null;
-          const line = reply || (/form|camera|how did.*look/i.test(phrase) ? observed : null) || (/what.*today|today.*plan|train.*today|daily plan/i.test(phrase) ? daily.headline + ". " + daily.detail + " " + daily.nutrition : localFlexReply(phrase, shared, session.workout.title, exercise?.name));
+          const line = /chest pain|faint|dizz|numb|sharp pain|severe pain/i.test(phrase) ? localFlexReply(phrase, shared, session.workout.title, exercise?.name) : daily.status === "stop" ? daily.detail : reply || (/form|camera|how did.*look/i.test(phrase) ? observed : null) || (/what.*today|today.*plan|train.*today|daily plan/i.test(phrase) ? daily.headline + ". " + daily.detail + " " + daily.nutrition : localFlexReply(phrase, shared, session.workout.title, exercise?.name));
           coachDialogue.current = [
             ...coachDialogue.current,
             `Athlete: ${phrase}`,
@@ -705,6 +706,7 @@ function V2Coach() {
       return;
     }
 
+    if (daily.status === "stop") { setLiveCue(daily.detail); return; }
     // A Start/Resume tap is a browser-approved user gesture. Use it to keep
     // coach audio unlocked across Coach, Shadow, Manual and Glasses scenes.
     unlockRecordedCoachAudio();
@@ -715,6 +717,7 @@ function V2Coach() {
 
   const startFromOpening = async () => {
     if (openingStarting) return;
+    if (daily.status === "stop") { dismissOpening(); setLiveCue(daily.detail); return; }
     if (!movementConfirmed(session)) {
       dismissOpening();
       setLiveCue("Review your workout or movement before starting.");
@@ -975,7 +978,7 @@ function V2Coach() {
                     <button
                       type="button"
                       onClick={toggleWorkout}
-                      disabled={session.phase === "complete" || (!session.running && !movementConfirmed(session))}
+                      disabled={session.phase === "complete" || (!session.running && (!movementConfirmed(session) || daily.status === "stop"))}
                       className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-cyan-300 px-4 text-xs font-black uppercase text-black disabled:opacity-35"
                       aria-label={session.running ? "Pause workout" : "Start workout"}
                     >
@@ -1239,7 +1242,7 @@ function V2Coach() {
               <section className="mt-3 rounded-xl border border-cyan-300/30 p-3" aria-label="Flex daily plan">
                 <p className="text-sm font-bold">Flex · Today's plan</p>
                 <label className="mt-2 block text-xs">How do you feel?
-                  <select value={daily.check.readiness} disabled={session.running} onChange={e=>{const readiness=e.target.value as DailyReadiness;setState(s=>({...s,flexDailyCheck:{...dailyCheckFor(s.flexDailyCheck,mountainDayKey()),readiness}}));}} className="mt-1 min-h-10 w-full rounded-lg bg-[#111920] border border-white/10 px-2">
+                  <select value={daily.check.readiness} onChange={e=>{const readiness=e.target.value as DailyReadiness;if(readiness==="symptoms"){dispatch({type:"pause"});stopCoachReply();stopMarcusCue();stopMarcusTrainer();stopFridayPremiumCue();stopDetailedExerciseSpeech();interruptLiveFlex();}setState(s=>({...s,flexDailyCheck:{...dailyCheckFor(s.flexDailyCheck,mountainDayKey()),readiness}}));}} className="mt-1 min-h-10 w-full rounded-lg bg-[#111920] border border-white/10 px-2">
                     <option value="unknown">Not checked</option><option value="ready">Ready to review training</option><option value="low-energy">Low energy / need recovery</option><option value="symptoms">Concerning symptoms — stop</option>
                   </select>
                 </label>
