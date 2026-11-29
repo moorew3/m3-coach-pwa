@@ -56,6 +56,8 @@ export type V2Session = {
   phaseSecondsLeft: number | null;
   running: boolean;
   completedSetIds: string[];
+  /** Session-only exercise clearance acknowledgments; never medical clearance from the app. */
+  clearedExerciseIds: string[];
   targetWeights: Record<string, number>;
   setResults: Record<string, V2SetEntry[]>;
 };
