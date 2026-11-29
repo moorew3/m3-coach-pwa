@@ -161,3 +161,28 @@ export function recommendProgression({
     reason: "Stay at this load and build clean reps within the target range.",
   };
 }
+
+/** Only earlier completed workouts at the same weight count. Camera-only,
+ * unknown form, or incomplete sets never qualify for load progression. */
+export function previousCleanStreak(
+  history: readonly import("../lib/store").V2HistoryRecord[],
+  exercise: V2Exercise,
+  weight: number,
+  today: string,
+): number {
+  if (!exercise.repRange || !Number.isFinite(weight) || weight <= 0) return 0;
+  const previous = history.filter((r) => r.date < today)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const dates = new Set<string>();
+  for (const record of previous) {
+    const item = record.exercises.find((e) => e.id === exercise.id);
+    if (!item || dates.has(record.date)) continue;
+    dates.add(record.date);
+    if (item.weight !== weight || item.sets.length < exercise.sets ||
+        !item.sets.slice(0, exercise.sets).every((s) =>
+          s.cleanForm === true && typeof s.reps === "number" && s.reps >= exercise.repRange![1])) return 0;
+    // The next clean workout is the second qualifying exposure.
+    return 1;
+  }
+  return 0;
+}
