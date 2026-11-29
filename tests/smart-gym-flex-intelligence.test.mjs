@@ -22,5 +22,5 @@ test("concerning symptoms take priority over training and meals",()=>{
  assert.match(localFlexReply("chest pain when boxing",flexSnapshot(base,date),"Push"),/Stop the exercise/);
 });
 test("external conversation and avatar configuration require owner metered authorization",()=>{
- for(const p of ["coach-talk","live-flex-config"])assert.match(readFileSync(new URL("../src/routes/api/public/"+p+".ts",import.meta.url),"utf8"),/FLEX_ALLOW_METERED_COACH.*!== "true"/);
+ for(const p of ["coach-talk","live-flex-config","flex-speech","live-avatar-token"])assert.match(readFileSync(new URL("../src/routes/api/public/"+p+".ts",import.meta.url),"utf8"),/FLEX_ALLOW_METERED_COACH.*!== "true"/);
 });
