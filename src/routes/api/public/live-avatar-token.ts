@@ -29,6 +29,11 @@ export const Route = createFileRoute("/api/public/live-avatar-token")({
       },
 
       POST: async () => {
+        if (process.env["FLEX_ALLOW_METERED_COACH"] !== "true") {
+          return new Response(JSON.stringify({ message: "Metered coach services are disabled." }), {
+            status: 503, headers: { "content-type": "application/json", "cache-control": "no-store" },
+          });
+        }
         const { apiKey, avatarId, sandbox } = config();
         if (!apiKey || !avatarId) {
           return new Response(JSON.stringify({
