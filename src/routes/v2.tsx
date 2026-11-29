@@ -654,7 +654,8 @@ function V2Coach() {
       setConversationHandler(null);
     };
   }, [
-    session.exerciseIndex, session.workout, session.phase,
+    session.exerciseIndex, session.workout, session.phase, session.running,
+    session.clearedExerciseIds, session.setResults, session.supersetPairs,
     session.setIndex, exercise?.id, exercise?.motionKey,
     exercise?.name, exercise?.sets, exercise?.reps, targetWeight, voiceOn,
   ]);
