@@ -1034,7 +1034,11 @@ function V2Coach() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => dispatch({ type: "reset", workout })}
+                      onClick={() => {
+                        if (!maySwitchWorkout && !window.confirm("Reset this session and discard its unfinished sets?")) return;
+                        stopMarcusCue(); stopMarcusTrainer(); stopDetailedExerciseSpeech(); stopFridayPremiumCue(); interruptLiveFlex();
+                        dispatch({ type: "reset", workout });
+                      }}
                       className="grid size-11 place-items-center rounded-xl bg-white/15"
                       aria-label="Reset workout"
                     >
