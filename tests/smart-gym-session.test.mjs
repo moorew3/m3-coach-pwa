@@ -79,3 +79,30 @@ test("transition stops before an unconfirmed new movement",()=>{
   assert.equal(s.exerciseIndex,1); assert.equal(s.phase,"ready"); assert.equal(s.running,false);
   assert.equal(s.completedSetIds.length,1);
 });
+
+test("saved adjacent equal-set pair alternates without intra-round rest",()=>{
+ const pairWorkout={...workout,exercises:[{...curl,restSeconds:30},{...curl,id:"second",restSeconds:75},{...curl,id:"third"}]};
+ let s=createV2Session(pairWorkout);
+ s=v2SessionReducer(s,{type:"configure-supersets",pairs:[{a:curl.id,b:"second"}]});
+ assert.equal(s.supersetPairs.length,1);
+ const confirm=()=>{s=v2SessionReducer(s,{type:"confirm-movement",workoutId:"pilot",exerciseIndex:s.exerciseIndex});s=v2SessionReducer(s,{type:"start"});};
+ const tick=(n)=>{for(let i=0;i<n;i++)s=v2SessionReducer(s,{type:"tick"});};
+ confirm(); s=v2SessionReducer(s,{type:"complete-set"});
+ assert.equal(s.exerciseIndex,1);assert.equal(s.phase,"transition");assert.equal(s.setIndex,0);
+ tick(8);assert.equal(s.running,false);confirm();
+ s=v2SessionReducer(s,{type:"complete-set"});assert.equal(s.phase,"rest");assert.equal(s.phaseSecondsLeft,75);assert.equal(s.exerciseIndex,0);assert.equal(s.setIndex,1);
+ tick(75);assert.equal(s.phase,"work");s=v2SessionReducer(s,{type:"complete-set"});tick(8);
+ assert.equal(s.exerciseIndex,1);assert.equal(s.phase,"work");assert.equal(s.setIndex,1);
+ s=v2SessionReducer(s,{type:"complete-set"});assert.equal(s.exerciseIndex,2);assert.equal(s.completedSetIds.length,4);
+});
+test("nonadjacent, unequal or duplicate pairs are rejected",()=>{
+ const w={...workout,exercises:[curl,{...curl,id:"b",sets:3},{...curl,id:"c"}]};
+ const s=v2SessionReducer(createV2Session(w),{type:"configure-supersets",pairs:[{a:curl.id,b:"c"},{a:curl.id,b:"b"}]});
+ assert.equal(s.supersetPairs.length,0);
+});
+test("skipping a paired round never manufactures results",()=>{
+ const w={...workout,exercises:[curl,{...curl,id:"b"},{...curl,id:"c"}]};
+ let s=v2SessionReducer(createV2Session(w),{type:"configure-supersets",pairs:[{a:curl.id,b:"b"}]});
+ s=v2SessionReducer(s,{type:"skip-exercise"});
+ assert.equal(s.exerciseIndex,2);assert.equal(s.completedSetIds.length,0);assert.equal(s.running,false);
+});
