@@ -1,0 +1,29 @@
+name: Smart Gym QA
+on:
+  push:
+    branches: [upgrade/smart-gym-tracking-qa]
+  pull_request:
+    branches: [rebuild/m3-coach-v2]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: smart-gym-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Native regression tests
+        run: node --experimental-strip-types --test tests/smart-gym-*.test.mjs
+      - name: Install existing dependencies
+        run: npm install --no-audit --no-fund
+      - name: Compile production application without external media downloads or paid services
+        run: npx --no-install vite build
