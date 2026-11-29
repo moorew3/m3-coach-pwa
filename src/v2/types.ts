@@ -58,6 +58,8 @@ export type V2Session = {
   completedSetIds: string[];
   /** Session-only exercise clearance acknowledgments; never medical clearance from the app. */
   clearedExerciseIds: string[];
+  trainingProfile: "general" | "recovery";
+  planConfirmed: boolean;
   /** Validated, adjacent pairs from the existing saved superset settings. */
   supersetPairs: { a: string; b: string }[];
   targetWeights: Record<string, number>;
