@@ -46,7 +46,7 @@ import { readAthletePortrait, saveAthletePortrait } from "@/v2/athlete-portrait"
 import { WorkoutOpeningScene } from "@/v2/workout-opening-scene";
 import { recommendProgression, warmupPlanFor, previousCleanStreak } from "@/v2/progression";
 import { saveV2History, useApp } from "@/lib/store";
-import { createV2Session, v2SessionReducer, movementConfirmed } from "@/v2/session";
+import { createV2Session, v2SessionReducer, movementConfirmed, validSupersetPairs, activeSuperset } from "@/v2/session";
 import type { V2Mode, V2Session } from "@/v2/types";
 
 export const Route = createFileRoute("/v2")({
@@ -205,6 +205,7 @@ function V2Coach() {
             completedSetIds: Array.isArray(s.completedSetIds)
               ? s.completedSetIds.filter((id): id is string => typeof id === "string")
               : [],
+            supersetPairs: validSupersetPairs(savedWorkout, s.supersetPairs),
             targetWeights:
               s.targetWeights && typeof s.targetWeights === "object" && !Array.isArray(s.targetWeights)
                 ? s.targetWeights
@@ -274,6 +275,9 @@ function V2Coach() {
 
   const exercise = session.workout.exercises[session.exerciseIndex];
   const viewpoint = viewpointFor(session.mode);
+  const currentPair = activeSuperset(session);
+  const dayKey = session.workout.id.startsWith("weekly-") ? session.workout.id.slice(7) : "";
+  const savedSupersets = validSupersetPairs(session.workout, appState.savedPairs[dayKey] ?? []);
   const media = approvedCoachMedia(exercise);
   const preload = nextApprovedCoachMedia(session.workout.exercises, session.exerciseIndex);
   useEffect(() => {
@@ -374,7 +378,7 @@ function V2Coach() {
         : (session.setIndex % 2 === 1 ? movementCue : breathingCue);
       message = `${exercise.name}. Set ${session.setIndex + 1} of ${exercise.sets}. Target: ${exercise.reps ?? `${exercise.seconds ?? 30} seconds`}.${targetWeight > 0 ? ` Working weight: ${targetWeight} pounds.` : ""} ${setupCue} ${focusedCue}${exercise.seconds ? "" : " When your prescribed reps are finished, tap complete set or say complete set with hands-free commands on."}`;
     } else if (session.phase === "rest") {
-      message = `Rest ${exercise.restSeconds} seconds. Reset your breathing and prepare for set ${session.setIndex + 1}.`;
+      message = `Rest ${session.phaseSecondsLeft ?? exercise.restSeconds} seconds. Reset your breathing and prepare for set ${session.setIndex + 1}.`;
     } else if (session.phase === "transition") {
       const setWord = exercise.sets === 1 ? "set" : "sets";
       message = `Next: ${exercise.name}. ${exercise.sets} ${setWord}, ${exercise.reps ?? `${exercise.seconds ?? 30} seconds`}. ${setupCue}`;
@@ -855,7 +859,7 @@ function V2Coach() {
             <p className="mt-1 text-xs text-white/70">Only continue if this exact movement, equipment and load are allowed under your current exercise restrictions. If unsure, skip it and check with your clinician. The coach cannot determine medical clearance.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" onClick={() => dispatch({ type: "confirm-movement", workoutId: session.workout.id, exerciseIndex: session.exerciseIndex })} className="min-h-11 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black">Confirm movement is permitted</button>
-              <button type="button" onClick={() => dispatch({ type: "skip-exercise" })} className="min-h-11 rounded-lg border border-white/20 px-3 text-xs font-bold">Skip movement</button>
+              <button type="button" onClick={() => dispatch({ type: "skip-exercise" })} className="min-h-11 rounded-lg border border-white/20 px-3 text-xs font-bold">{currentPair ? "Skip remaining pair" : "Skip movement"}</button>
             </div>
           </section>
         )}
@@ -1221,6 +1225,17 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
+              {savedSupersets.length > 0 && (
+                <button type="button" aria-pressed={session.supersetPairs.length > 0}
+                  disabled={session.running || session.phase !== "ready" || session.completedSetIds.length > 0}
+                  onClick={() => dispatch({ type: "configure-supersets", pairs: session.supersetPairs.length ? [] : savedSupersets })}
+                  className="mt-2 min-h-11 w-full rounded-lg border border-cyan-300/30 px-3 text-xs font-bold disabled:opacity-40">
+                  {session.supersetPairs.length ? "Saved supersets enabled" : "Use saved supersets"}
+                </button>
+              )}
+              {session.supersetPairs.length > 0 && (
+                <p className="mt-2 text-xs text-cyan-200">Paired rounds: {session.supersetPairs.length}. Rest after the second movement; review each movement before training.</p>
+              )}
               {session.workout.exercises.some((item) => !approvedCoachMedia(item)) && (
                 <p role="status" className="mt-2 text-xs text-amber-200">
                   Approved moving demos still missing: {session.workout.exercises
@@ -1237,12 +1252,13 @@ function V2Coach() {
                     <button
                       key={item.id}
                       type="button"
+                      disabled={session.supersetPairs.length > 0}
                       onClick={() => dispatch({ type: "select-exercise", exerciseIndex: index })}
                       className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-left text-xs ${
                         selected ? "bg-cyan-300/15 text-cyan-100" : "bg-black/25 text-white/65"
                       }`}
                     >
-                      <span>{index + 1}. {item.name}</span>
+                      <span>{index + 1}. {item.name}{session.supersetPairs.some((pair) => pair.a === item.id || pair.b === item.id) ? " · paired" : ""}</span>
                       {approved ? (
                         <Check className="size-4 shrink-0 text-emerald-300" />
                       ) : recovered ? (
