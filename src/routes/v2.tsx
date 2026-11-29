@@ -48,6 +48,7 @@ import { WorkoutOpeningScene } from "@/v2/workout-opening-scene";
 import { recommendProgression, warmupPlanFor, previousCleanStreak } from "@/v2/progression";
 import { saveV2History, useApp, setState, todayKey } from "@/lib/store";
 import { flexSnapshot, flexContextLine, localFlexReply, normalizeFlexProfile } from "@/lib/flex-intelligence";
+import { flexDailyPlan, dailyCheckFor, type DailyFocus, type DailyReadiness } from "@/lib/flex-daily-plan";
 import { createV2Session, v2SessionReducer, movementConfirmed, validSupersetPairs, activeSuperset } from "@/v2/session";
 import type { V2Mode, V2Session } from "@/v2/types";
 
@@ -97,6 +98,7 @@ function V2Coach() {
   const [hydrated, setHydrated] = useState(false);
   const appState = useApp();
   const shared = flexSnapshot(appState, todayKey(), mountainDayKey());
+  const daily = flexDailyPlan(appState, mountainDayKey(), todayKey(), originalWorkoutForToday(), ALL_V2_WORKOUTS);
   const [editFlexProfile, setEditFlexProfile] = useState(false);
   const [showOpening, setShowOpening] = useState(false);
   const [openingStarting, setOpeningStarting] = useState(false);
@@ -600,7 +602,7 @@ function V2Coach() {
       const dialogueBefore = coachDialogue.current.slice(-8);
       const next = session.workout.exercises[session.exerciseIndex + 1];
       const context = {
-        nutrition: flexContextLine(shared),
+        nutrition: (daily.headline + ". " + daily.detail + " " + flexContextLine(shared)).slice(0,1800),
         workout: session.workout.title,
         exercise: exercise?.name,
         phase: session.phase,
@@ -632,7 +634,7 @@ function V2Coach() {
               ("The camera recorded " + boxer.leadPunches + " completed lead-hand cycles and " +
               boxer.rearPunches + " rear-hand cycles. I cannot verify impact or hidden foot pivot.")
             : null;
-          const line = reply || (/form|camera|how did.*look/i.test(phrase) ? observed : null) || localFlexReply(phrase, shared, session.workout.title, exercise?.name);
+          const line = reply || (/form|camera|how did.*look/i.test(phrase) ? observed : null) || (/what.*today|today.*plan|train.*today|daily plan/i.test(phrase) ? daily.headline + ". " + daily.detail + " " + daily.nutrition : localFlexReply(phrase, shared, session.workout.title, exercise?.name));
           coachDialogue.current = [
             ...coachDialogue.current,
             `Athlete: ${phrase}`,
@@ -1234,6 +1236,25 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
+              <section className="mt-3 rounded-xl border border-cyan-300/30 p-3" aria-label="Flex daily plan">
+                <p className="text-sm font-bold">Flex · Today's plan</p>
+                <label className="mt-2 block text-xs">How do you feel?
+                  <select value={daily.check.readiness} disabled={session.running} onChange={e=>{const readiness=e.target.value as DailyReadiness;setState(s=>({...s,flexDailyCheck:{...dailyCheckFor(s.flexDailyCheck,mountainDayKey()),readiness}}));}} className="mt-1 min-h-10 w-full rounded-lg bg-[#111920] border border-white/10 px-2">
+                    <option value="unknown">Not checked</option><option value="ready">Ready to review training</option><option value="low-energy">Low energy / need recovery</option><option value="symptoms">Concerning symptoms — stop</option>
+                  </select>
+                </label>
+                <label className="mt-2 block text-xs">Today's focus
+                  <select value={daily.check.focus} disabled={session.running} onChange={e=>{const focus=e.target.value as DailyFocus;setState(s=>({...s,flexDailyCheck:{...dailyCheckFor(s.flexDailyCheck,mountainDayKey()),focus}}));}} className="mt-1 min-h-10 w-full rounded-lg bg-[#111920] border border-white/10 px-2">
+                    <option value="scheduled">My scheduled program</option><option value="strength">Strength</option><option value="martial arts">Martial arts</option><option value="conditioning">Conditioning</option><option value="mobility">Mobility</option>
+                  </select>
+                </label>
+                <p className="mt-3 font-bold text-sm" role="status">{daily.headline}</p><p className="mt-1 text-xs text-white/75">{daily.detail}</p>
+                <p className="mt-2 text-xs text-white/65">{daily.nutrition}</p><p className="mt-2 text-xs text-white/65">{daily.recovery}</p>
+                {daily.workoutId && daily.workoutId !== session.workout.id && <button type="button" disabled={session.running || (session.phase!=="ready" && session.phase!=="complete") || (session.phase!=="complete" && session.completedSetIds.length>0)}
+                  className="mt-2 min-h-11 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black disabled:opacity-35"
+                  onClick={()=>{const suggested=ALL_V2_WORKOUTS.find(w=>w.id===daily.workoutId);if(!suggested)return;setWorkoutId(suggested.id);dispatch({type:"reset",workout:suggested});setLiveCue("Suggested workout selected. Review before starting.");}}>Select suggested workout</button>}
+                {daily.workoutId===session.workout.id && <p className="mt-2 text-xs text-cyan-200">Suggested workout already selected.</p>}
+              </section>
               <section className="mt-3 rounded-xl border border-white/10 p-3" aria-label="Shared coaching profile">
                 <p className="text-sm font-bold">Your Flex coaching profile</p>
                 <p className="mt-1 text-xs text-white/65">Strength · martial arts · nutrition · conditioning · mobility · recovery</p>
