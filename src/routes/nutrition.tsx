@@ -14,6 +14,7 @@ import {
 } from "@/lib/store";
 import { nutritionCoachSnapshot } from "@/lib/nutrition-coach";
 import { flexDailyPlan } from "@/lib/flex-daily-plan";
+import { flexMealPlan, mealPreferences, type MealPattern } from "@/lib/flex-meal-plan";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
 import { V2_WORKOUTS } from "@/v2/catalog";
 
@@ -64,6 +65,7 @@ function Nutrition() {
   const [form, setForm] = useState(emptyForm);
   const [showTargets, setShowTargets] = useState(false);
   const coach = nutritionCoachSnapshot(state, date);
+  const mealPlan = flexMealPlan(state,date);
   const workoutDate = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Denver",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   const daily = flexDailyPlan(state,workoutDate,date,originalWorkoutForToday(),[...ORIGINAL_WEEK_WORKOUTS,...V2_WORKOUTS]);
 
@@ -107,6 +109,18 @@ function Nutrition() {
         <a href="/v2" className="mt-2 inline-block text-sm text-primary underline">Return to Flex coaching</a>
       </section>
 
+      <details className="surface-card mt-5 rounded-2xl p-4">
+        <summary className="cursor-pointer text-lg font-bold">Flex meal planner</summary>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <label className="text-xs">Meals per day<select value={mealPlan.prefs.meals} onChange={e=>setState(s=>({...s,flexMealPreferences:{...mealPreferences(s.flexMealPreferences),meals:Number(e.target.value)}}))} className="mt-1 min-h-11 w-full rounded-lg bg-elevated px-2">{[3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>
+          <label className="text-xs">Meal pattern<select value={mealPlan.prefs.pattern} onChange={e=>setState(s=>({...s,flexMealPreferences:{...mealPreferences(s.flexMealPreferences),pattern:e.target.value as MealPattern}}))} className="mt-1 min-h-11 w-full rounded-lg bg-elevated px-2"><option value="mixed">Mixed</option><option value="plant-based">Plant-based</option></select></label>
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">{mealPlan.preferences ? "Saved preferences: "+mealPlan.preferences : "No dietary preferences saved."} Review every ingredient before use.</p>
+        {!mealPlan.daySelected && <p className="mt-2 text-xs text-muted-foreground">Training-day target shown as a provisional default. Confirm your day type.</p>}
+        {!mealPlan.valid && <p role="status" className="mt-2 text-sm text-accent">Review saved calorie and protein targets before using meal budgets.</p>}
+        {mealPlan.meals.map(m=><div key={m.label} className="mt-3 rounded-lg border border-input p-3"><p className="text-sm font-bold">{m.label}</p><p className="mt-1 text-xs text-muted-foreground">{m.idea}</p>{m.calories!==null&&<p className="mt-1 text-sm">{m.calories} kcal · {m.protein} g protein budget</p>}</div>)}
+        <p className="mt-3 text-xs text-muted-foreground">{mealPlan.note} No meals are automatically added to your food log.</p>
+      </details>
       <section
         data-testid="nutrition-coach"
         className={`mt-5 rounded-2xl border p-4 ${coach.concern ? "border-accent/50 bg-accent/5" : "border-primary/30 bg-primary/5"}`}
