@@ -160,7 +160,7 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
         return session;
       }
       // Keep in-progress paired rounds intact; skipping a pair is explicit.
-      if (session.supersetPairs.length && session.completedSetIds.length) return session;
+      if (session.supersetPairs.length) return session;
       // Selecting a movement is preview only. No automatic start or implicit clearance.
       return {
         ...session, exerciseIndex: action.exerciseIndex, setIndex: 0,
