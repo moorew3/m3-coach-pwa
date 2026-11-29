@@ -19,6 +19,7 @@ import {
 import { V2_VIEWPOINTS, V2_WORKOUTS, viewpointFor } from "@/v2/catalog";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
 import { approvedCoachMedia, nextApprovedCoachMedia } from "@/v2/approved-coach-media";
+import { LockedMediaPreview } from "@/v2/locked-media-preview";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
 import { playMarcusCue, preloadMarcusAudio, stopMarcusCue } from "@/v2/marcus-cue-audio";
 import {
@@ -1230,6 +1231,7 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
+              {!session.running && <div className="mt-3"><LockedMediaPreview /></div>}
               {savedSupersets.length > 0 && (
                 <button type="button" aria-pressed={session.supersetPairs.length > 0}
                   disabled={session.running || session.phase !== "ready" || session.completedSetIds.length > 0}
