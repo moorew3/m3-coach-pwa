@@ -261,19 +261,20 @@ function calibrate(lm: LM[] | null): Calibration {
             ? "It's a bit dark — add some light in front of you."
             : "Perfect. I can see you.";
 
-  // Arm movements can be calibrated while seated, without requiring visible ankles.
+  // Upper-body geometry is independent of posture: standing, seated, or bench.
   const upperOnly = cam.pattern !== null && ["curl", "row", "press", "raise", "punch"].includes(cam.pattern);
   if (upperOnly) {
     const required = cam.pattern === "raise" ? [11, 12, 13, 14, 23, 24] : [11, 12, 13, 14, 15, 16];
     const armsVisible = required.every((i) => v(lm[i]) >= 0.65 &&
       Number.isFinite(lm[i]?.x) && Number.isFinite(lm[i]?.y) &&
       lm[i].x >= 0 && lm[i].x <= 1 && lm[i].y >= 0 && lm[i].y <= 1);
-    const ready = head && upper && armsVisible && bright;
+    const ready = upper && armsVisible && bright;
     return { bodyVisible: head && upper, upperVisible: upper, lowerVisible: lower,
       farEnough: armsVisible, upright, bright, ready,
-      prompt: ready ? "Upper-body camera ready." : "Adjust the camera so your head, shoulders and working arms are visible." };
+      prompt: ready ? "Upper-body joints visible. Standing, seated or bench tracking." : "Adjust the camera to show shoulders, working arms and any required torso joints." };
   }
-  const ready = head && upper && lower && farEnough && upright && bright;
+  const fullBodyVisible = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].every((i) => v(lm[i]) >= 0.65 && Number.isFinite(lm[i]?.x) && Number.isFinite(lm[i]?.y) && lm[i].x >= 0 && lm[i].x <= 1 && lm[i].y >= 0 && lm[i].y <= 1);
+  const ready = head && upper && lower && fullBodyVisible && farEnough && upright && bright;
   return {
     bodyVisible: head && upper,
     upperVisible: upper,
@@ -282,7 +283,7 @@ function calibrate(lm: LM[] | null): Calibration {
     upright,
     bright,
     ready,
-    prompt,
+    prompt: ready ? prompt : "Adjust camera framing to show the whole body, including hips, knees and ankles.",
   };
 }
 
