@@ -6,10 +6,11 @@ on:
   push:
     branches:
       - "feature/**"
+      - "upgrade/flex-unified-release"
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -154,7 +155,7 @@ jobs:
   # This job only tests an isolated ephemeral runner container: no deployment.
   container-smoke:
     name: Portable container startup
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
