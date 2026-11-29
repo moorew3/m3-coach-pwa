@@ -4,7 +4,7 @@ import {
   attachVideo, cameraSupported, setCalibrating, setPattern, startCamera,
   stopCamera, useCamera, setTrackingActive, metricsSnapshot,
 } from "@/lib/vision/camera";
-import { patternFor } from "@/lib/vision/patterns";
+import { v2PatternFor } from "@/lib/vision/patterns";
 import { KickTracker, type KickKind, type KickSnapshot } from "./kick-tracker";
 import { BoxingFormTracker, type BoxingDrill, type BoxingSnapshot, type BoxingStance } from "./boxing-form";
 import type { V2Session } from "./types";
@@ -56,7 +56,7 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, onAutoComplete,
   const pattern =
     kickKind || boxingDrill || nonRepTechnique.has(motionKey)
       ? null
-      : patternFor(motionKey) ?? patternFor(exercise?.id);
+      : v2PatternFor(motionKey);
   const supported = typeof window !== "undefined" && cameraSupported();
   const isOn = cam.status === "live" || cam.status === "loading" || cam.status === "starting";
   const live = cam.status === "live";
