@@ -108,3 +108,33 @@ test("skipping a paired round never manufactures results",()=>{
  s=v2SessionReducer(s,{type:"skip-exercise"});
  assert.equal(s.exerciseIndex,2);assert.equal(s.completedSetIds.length,0);assert.equal(s.running,false);
 });
+
+test("full-body profile reviews whole plan once and continues to standing exercise",()=>{
+ const w={...workout,exercises:[{...curl,sets:1},{...curl,id:"squat",name:"Standing squat",motionKey:"squat",sets:1}]};
+ let s=createV2Session(w);
+ assert.equal(s.trainingProfile,"general");
+ s=v2SessionReducer(s,{type:"confirm-plan",workoutId:"pilot"});
+ s=v2SessionReducer(s,{type:"start"});
+ s=v2SessionReducer(s,{type:"complete-set"});
+ for(let i=0;i<8;i++)s=v2SessionReducer(s,{type:"tick"});
+ assert.equal(s.exerciseIndex,1);assert.equal(s.phase,"work");assert.equal(s.running,true);
+});
+test("switching to recovery review invalidates plan confirmation",()=>{
+ let s=v2SessionReducer(createV2Session(workout),{type:"confirm-plan",workoutId:"pilot"});
+ s=v2SessionReducer(s,{type:"set-training-profile",profile:"recovery"});
+ assert.equal(s.trainingProfile,"recovery");assert.equal(s.planConfirmed,false);
+ assert.equal(v2SessionReducer(s,{type:"start"}),s);
+ assert.equal(v2SessionReducer(s,{type:"confirm-plan",workoutId:"pilot"}),s);
+});
+test("training profile cannot be changed mid-set",()=>{
+ const s=start();assert.equal(v2SessionReducer(s,{type:"set-training-profile",profile:"recovery"}),s);
+});
+test("restored general plan requires a fresh review",()=>{
+ const s=v2SessionReducer(createV2Session(workout),{type:"confirm-plan",workoutId:"pilot"});
+ const restored=v2SessionReducer(s,{type:"restore",session:s});
+ assert.equal(restored.trainingProfile,"general");assert.equal(restored.planConfirmed,false);
+ assert.equal(v2SessionReducer(restored,{type:"start"}),restored);
+});
+test("standing bilateral curls are also eligible for the curl pilot",()=>{
+ assert.equal(cameraAutoTarget({...curl,name:"Standing dumbbell curl"}),8);
+});
