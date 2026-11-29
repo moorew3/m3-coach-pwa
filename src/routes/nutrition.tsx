@@ -13,6 +13,9 @@ import {
   type FoodEntry,
 } from "@/lib/store";
 import { nutritionCoachSnapshot } from "@/lib/nutrition-coach";
+import { flexDailyPlan } from "@/lib/flex-daily-plan";
+import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
+import { V2_WORKOUTS } from "@/v2/catalog";
 
 export const Route = createFileRoute("/nutrition")({
   head: () => ({
@@ -61,6 +64,8 @@ function Nutrition() {
   const [form, setForm] = useState(emptyForm);
   const [showTargets, setShowTargets] = useState(false);
   const coach = nutritionCoachSnapshot(state, date);
+  const workoutDate = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Denver",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const daily = flexDailyPlan(state,workoutDate,date,originalWorkoutForToday(),[...ORIGINAL_WEEK_WORKOUTS,...V2_WORKOUTS]);
 
   const addEntry = (entry: FoodEntry, alsoFavorite = false) => {
     updateNutrition(date, (n) => ({
@@ -93,6 +98,14 @@ function Nutrition() {
     <main className="px-4 pt-6">
       <h1 className="text-3xl font-bold">Nutrition</h1>
       <p className="mt-1 text-sm text-muted-foreground">Today · {date}</p>
+      <section className="mt-4 rounded-2xl border border-primary/30 p-4" aria-label="Shared Flex daily coaching plan">
+        <h2 className="font-bold">Flex · Training and nutrition</h2>
+        <p className="mt-2 text-sm">{daily.headline}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{daily.recovery}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{daily.nutrition}</p>
+        <p className="mt-1 text-xs">Saved protein target: {daily.proteinTarget} g. Targets are not automatically increased or reduced.</p>
+        <a href="/v2" className="mt-2 inline-block text-sm text-primary underline">Return to Flex coaching</a>
+      </section>
 
       <section
         data-testid="nutrition-coach"
