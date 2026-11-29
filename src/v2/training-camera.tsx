@@ -2,7 +2,7 @@ import { Camera, CameraOff, RefreshCw, ScanEye } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   attachVideo, cameraSupported, setCalibrating, setPattern, startCamera,
-  stopCamera, useCamera,
+  stopCamera, useCamera, setTrackingActive,
 } from "@/lib/vision/camera";
 import { patternFor } from "@/lib/vision/patterns";
 import { KickTracker, type KickKind, type KickSnapshot } from "./kick-tracker";
@@ -60,11 +60,17 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
 
   useEffect(() => {
     attachVideo(video.current);
+    setTrackingActive(false);
     return () => {
       attachVideo(null);
       stopCamera();
+      setTrackingActive(true);
     };
   }, []);
+
+  useEffect(() => {
+    setTrackingActive(session.running && session.phase === "work");
+  }, [session.running, session.phase]);
 
   // Capture the finished round BEFORE the set-index change resets its tracker.
   useEffect(() => {
@@ -83,7 +89,7 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
     setKick(null);
     setBox(null);
     if (cam.status === "live") setPattern(pattern);
-  }, [kickKind, boxingDrill, stance, motionKey, pattern, cam.status, session.setIndex]);
+  }, [kickKind, boxingDrill, stance, motionKey, pattern, cam.status, session.setIndex, session.workout.id, session.exerciseIndex]);
 
   useEffect(() => {
     const c = canvas.current;
@@ -180,7 +186,7 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
                 <ScanEye className="mx-auto mb-3 size-9 text-cyan-300" />
                 <p className="text-xl font-black">Coach-eye tracking</p>
                 <p className="mt-2 text-sm text-white/60">
-                  Stand where the camera can see your whole body. Your video stays on this device.
+                  Adjust the camera so it can see the joints needed for this exercise. Your video stays on this device.
                 </p>
               </>
             )}
@@ -203,12 +209,14 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="truncate text-[11px] font-black uppercase text-cyan-200">
-                {cam.calibrating ? "Camera setup" : canReport ? "Live tracking" : "Reposition camera"}
+                {cam.calibrating ? "Camera setup" : !session.running || session.phase !== "work" ? "Tracking paused" : canReport ? "Live tracking" : "Reposition camera"}
               </p>
               <p className="text-[10px] leading-snug text-white/75">
                 {cam.calibrating || !cam.calibration.ready
                   ? cam.calibration.prompt
-                  : canReport
+                  : !session.running || session.phase !== "work"
+                    ? "Counting resumes during the active set."
+                    : canReport
                     ? boxingDrill && box
                       ? `${box.leadPunches} lead · ${box.rearPunches} rear · ${box.combinations} 1–2 combos · ${box.stance}`
                       : `${reps} reps · ${Math.round(confidence * 100)}% visibility`
@@ -239,7 +247,7 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
               Start tracking
             </button>
           )}
-          {manual && canReport && exercise?.category === "strength" && (
+          {manual && canReport && session.running && session.phase === "work" && reps > 0 && exercise?.category === "strength" && (
             <button
               type="button"
               onClick={() => onRepCapture(reps)}
