@@ -298,6 +298,12 @@ function V2Coach() {
     [voiceOn, session.running],
   );
 
+  const autoCompleteCameraSet = useCallback(
+    (workoutId: string, exerciseIndex: number, setIndex: number, reps: number) => {
+      dispatch({ type: "camera-complete", workoutId, exerciseIndex, setIndex, reps });
+    }, [],
+  );
+
   const captureReps = useCallback(
     (reps: number) => {
       const current = session.workout.exercises[session.exerciseIndex];
@@ -900,6 +906,7 @@ function V2Coach() {
               session={session}
               onCue={giveFeedback}
               onRepCapture={captureReps}
+              onAutoComplete={autoCompleteCameraSet}
               stance={boxingStance}
               onBoxingSnapshot={receiveBoxing}
               onRoundSummary={reportRound}
