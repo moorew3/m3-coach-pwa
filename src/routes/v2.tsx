@@ -121,6 +121,8 @@ function V2Coach() {
   const [showTalkingFace, setShowTalkingFace] = useState(false);
   const voiceControl = useVoiceControl();
   const [actualMotionPlaying, setActualMotionPlaying] = useState(false);
+  const [previewMotion, setPreviewMotion] = useState(false);
+  useEffect(()=>setPreviewMotion(false),[session.workout.id,session.exerciseIndex,session.running]);
   const maySwitchWorkout = !session.running && (session.phase === "complete" || (session.phase === "ready" && !session.completedSetIds.length));
   const [liveCue, setLiveCue] = useState<string | null>(null);
   // Conversation transcripts belong beside the workout, never as subtitles
@@ -482,6 +484,9 @@ function V2Coach() {
           setLiveCue(movementConfirmed(session) ? "Workout resumed." : "Review your workout or movement before starting.");
           return;
         case "pause":
+          setPreviewMotion(false);
+          stopMarcusTrainer();
+          interruptLiveFlex();
           stopCoachReply();
           stopMarcusCue();
           stopFridayPremiumCue();
@@ -519,10 +524,13 @@ function V2Coach() {
           });
           return;
         case "repeat":
-          dispatch({ type: "select-exercise", exerciseIndex: session.exerciseIndex });
+          if (exercise && voiceOn) { stopMarcusCue(); stopMarcusTrainer(); stopFridayPremiumCue(); stopDetailedExerciseSpeech(); interruptLiveFlex(); void playMarcusTrainer(exercise.motionKey, "full").then(ok=>{if(!ok)setLiveCue("Original Marcus instruction is unavailable. Use the written exercise cues.");}); }
+          else setLiveCue(exercise?.cues.join(". ") ?? "Select an exercise first.");
           return;
         case "showDemo":
           dispatch({ type: "set-mode", mode: "coach" });
+          if (!session.running) setPreviewMotion(true);
+          setLiveCue(approvedCoachMedia(exercise) ? "Opening the existing exercise demonstration." : "No approved demonstration for this movement yet.");
           return;
         case "cameraOn":
           void startCamera(v2PatternFor(exercise?.motionKey));
@@ -572,6 +580,8 @@ function V2Coach() {
           return;
         }
         case "muteCoach":
+          stopMarcusTrainer();
+          interruptLiveFlex();
           stopCoachReply();
           setVoiceOn(false);
           stopMarcusCue();
@@ -585,6 +595,9 @@ function V2Coach() {
           setLiveCue(`${FLEX_NAME}'s ${FLEX_VOICE_NAME} voice is on. Detailed coaching remains on screen.`);
           return;
         case "end":
+          setPreviewMotion(false);
+          stopMarcusTrainer();
+          interruptLiveFlex();
           stopCoachReply();
           stopMarcusCue();
           stopFridayPremiumCue();
@@ -683,6 +696,8 @@ function V2Coach() {
 
   const toggleVoice = async () => {
     if (voiceOn) {
+      stopMarcusTrainer();
+      interruptLiveFlex();
       stopCoachReply();
       stopMarcusCue();
       stopDetailedExerciseSpeech();
@@ -712,6 +727,8 @@ function V2Coach() {
 
   const toggleWorkout = () => {
     if (session.running) {
+      stopMarcusTrainer();
+      interruptLiveFlex();
       stopMarcusCue();
       stopFridayPremiumCue();
       stopDetailedExerciseSpeech();
@@ -763,8 +780,8 @@ function V2Coach() {
   const stagePreloadUrl = isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
-  const videoPlaying = session.running && (session.phase === "work" ||
-    (session.phase === "rest" && isFighterMovement && Boolean(guardClip)));
+  const videoPlaying = (!session.running && previewMotion && session.phase !== "complete") || (session.running && (session.phase === "work" ||
+    (session.phase === "rest" && isFighterMovement && Boolean(guardClip))));
   // Full 6s technique demonstrations play seven complete guard-to-guard
   // cycles within the 40s bell. The full-length combo is nearly 1:1.
   const videoRate = session.phase === "work" && isFighterMovement && exercise?.seconds === 40
@@ -901,6 +918,9 @@ function V2Coach() {
               visible={showCoach && session.phase !== "complete" && (showTalkingFace || !stageMedia)}
             />
             {realTimeRigReady && <M3GymRenderer session={session} />}
+            {!session.running && showCoach && !realTimeRigReady && stageMedia && session.phase !== "complete" && (
+              <button type="button" onClick={()=>setPreviewMotion(v=>!v)} className="absolute right-4 top-24 z-20 min-h-11 rounded-xl border border-white/25 bg-black/75 px-3 text-xs font-bold">{previewMotion?"Stop demo":"Watch demo"}</button>
+            )}
             {showCoach && !realTimeRigReady && stageMedia && (
               <CoachMotion
                 key={stageMedia.url}
@@ -1193,7 +1213,7 @@ function V2Coach() {
                     {voiceControl.listening ? `Stop ${FLEX_NAME} listening` : `Enable ${FLEX_NAME} listening`}
                   </button>
                   <p className="mt-2 text-[11px] leading-relaxed text-white/45">
-                    Start or Resume enables hands-free listening with microphone permission. Say “Flex, next exercise” or ask “Flex, what should I eat today?” Plain pause and stop commands also work. Android may restart recognition after silence. Your browser may process speech online; background listening is not guaranteed.
+                    Start or Resume enables hands-free listening with microphone permission. Say “Flex, next exercise” or ask “Flex, what should I eat today?” Plain pause and stop commands also work when Flex is not speaking; address Flex by name to interrupt speech. Android may restart recognition after silence. Your browser may process speech online; background listening is not guaranteed.
                   </p>
                   {voiceControl.heard && (
                     <p className="mt-1 text-[11px] text-cyan-200">
