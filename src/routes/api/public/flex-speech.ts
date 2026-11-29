@@ -9,6 +9,11 @@ export const Route = createFileRoute("/api/public/flex-speech")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        if (process.env["FLEX_ALLOW_METERED_COACH"] !== "true") {
+          return new Response(JSON.stringify({ message: "Metered coach services are disabled." }), {
+            status: 503, headers: { "content-type": "application/json", "cache-control": "no-store" },
+          });
+        }
         const apiKey = process.env["HEYGEN_API_KEY"]?.trim();
         if (!apiKey) {
           return new Response(JSON.stringify({
