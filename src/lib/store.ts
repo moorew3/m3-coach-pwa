@@ -11,6 +11,7 @@ import { bootCloud, queueCloudPush, registerStateBridge } from "@/lib/cloud";
 import { playTone } from "@/lib/coach-voice";
 import { normalizeFlexProfile, EMPTY_FLEX_PROFILE, type FlexProfile } from "./flex-intelligence";
 import type { FlexDailyCheck } from "./flex-daily-plan";
+import type { MealPlanPreferences } from "./flex-meal-plan";
 
 export type SetFeel = "easy" | "good" | "hard" | "form" | "pain";
 
@@ -320,7 +321,7 @@ export interface V2HistoryRecord {
     id: string;
     name: string;
     weight: number;
-    sets: { reps: number | null; cleanForm: boolean | null }[];
+    sets: { reps: number | null; cleanForm: boolean | null; completed?: boolean }[];
   }[];
 }
 
@@ -342,6 +343,7 @@ export interface AppState {
   v2History?: V2HistoryRecord[];
   flexProfile?: FlexProfile;
   flexDailyCheck?: FlexDailyCheck;
+  flexMealPreferences?: MealPlanPreferences;
   userAvatar: UserAvatarPreference;
 }
 
