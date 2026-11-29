@@ -96,7 +96,7 @@ function V2Coach() {
   const [session, dispatch] = useReducer(v2SessionReducer, workout, createV2Session);
   const [hydrated, setHydrated] = useState(false);
   const appState = useApp();
-  const shared = flexSnapshot(appState, todayKey());
+  const shared = flexSnapshot(appState, todayKey(), mountainDayKey());
   const [editFlexProfile, setEditFlexProfile] = useState(false);
   const [showOpening, setShowOpening] = useState(false);
   const [openingStarting, setOpeningStarting] = useState(false);
