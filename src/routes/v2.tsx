@@ -469,12 +469,13 @@ function V2Coach() {
           setLiveCue("Workout paused.");
           return;
         case "completeSet": {
-          if (session.phase !== "work") {
-            setLiveCue("You are already between sets. The workout will continue automatically.");
+          if (!session.running || session.phase !== "work" || !movementConfirmed(session)) {
+            setLiveCue("No active set to complete. Review or resume your workout first.");
             return;
           }
           const observed = metricsSnapshot();
           if (exercise?.category === "strength" &&
+              session.setResults[exercise.id]?.[session.setIndex]?.reps == null &&
               observed && observed.confidence >= 0.65 && observed.reps > 0) {
             dispatch({
               type: "set-reps", exerciseId: exercise.id,
@@ -487,13 +488,8 @@ function V2Coach() {
         }
         case "next":
         case "skip":
-          // Explicit next/skip remains available, but ordinary set completion
-          // should use the hands-free "done" command.
-          if (session.phase !== "work") {
-            setLiveCue("You are already between sets. The workout will continue automatically.");
-            return;
-          }
-          dispatch({ type: "complete-set" });
+          dispatch({ type: "skip-exercise" });
+          setLiveCue("Movement skipped. Review the next movement before training.");
           return;
         case "previous":
           dispatch({
@@ -858,7 +854,7 @@ function V2Coach() {
             <p className="text-sm font-bold">Review before training: {exercise?.name}</p>
             <p className="mt-1 text-xs text-white/70">Only continue if this exact movement, equipment and load are allowed under your current exercise restrictions. If unsure, skip it and check with your clinician. The coach cannot determine medical clearance.</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" onClick={() => dispatch({ type: "confirm-movement", workoutId: session.workout.id, exerciseIndex: session.exerciseIndex })} className="min-h-11 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black">Confirm movement is permitted</button>
+              <button type="button" disabled={session.running} onClick={() => dispatch({ type: "confirm-movement", workoutId: session.workout.id, exerciseIndex: session.exerciseIndex })} className="min-h-11 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black disabled:opacity-40">Confirm movement is permitted</button>
               <button type="button" onClick={() => dispatch({ type: "skip-exercise" })} className="min-h-11 rounded-lg border border-white/20 px-3 text-xs font-bold">{currentPair ? "Skip remaining pair" : "Skip movement"}</button>
             </div>
           </section>
