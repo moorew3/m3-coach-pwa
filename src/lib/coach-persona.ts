@@ -6,5 +6,5 @@
 export const FLEX_NAME = "Flex";
 export const FLEX_VOICE_NAME = "Marcus";
 export const FLEX_ROLE =
-  "personal trainer, gym partner, accountability coach, and future financial coach";
+  "multidisciplinary fitness coach specializing in strength, bodybuilding, martial arts, sports nutrition, conditioning, mobility and recovery";
 export const FLEX_WAKE_PHRASE = "Good morning, Flex";
