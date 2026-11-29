@@ -9,6 +9,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { TOTAL_DAYS, findExercise } from "@/data/program";
 import { bootCloud, queueCloudPush, registerStateBridge } from "@/lib/cloud";
 import { playTone } from "@/lib/coach-voice";
+import { normalizeFlexProfile, EMPTY_FLEX_PROFILE, type FlexProfile } from "./flex-intelligence";
 
 export type SetFeel = "easy" | "good" | "hard" | "form" | "pain";
 
@@ -338,6 +339,7 @@ export interface AppState {
   adaptiveOff: string[];
   savedWorkouts: SavedWorkout[];
   v2History?: V2HistoryRecord[];
+  flexProfile?: FlexProfile;
   userAvatar: UserAvatarPreference;
 }
 
@@ -385,6 +387,7 @@ export const defaultState: AppState = {
   adaptiveOff: [],
   savedWorkouts: [],
   v2History: [],
+  flexProfile: EMPTY_FLEX_PROFILE,
   userAvatar: { kind: "default" },
 };
 
@@ -469,6 +472,7 @@ function merge(parsed: Partial<AppState>): AppState {
     adaptiveOff: parsed.adaptiveOff ?? [],
     savedWorkouts: parsed.savedWorkouts ?? [],
     v2History: Array.isArray(parsed.v2History) ? parsed.v2History : [],
+    flexProfile: normalizeFlexProfile(parsed.flexProfile),
     userAvatar: parsed.userAvatar ?? { kind: "default" },
   };
 }
