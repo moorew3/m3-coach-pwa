@@ -205,6 +205,7 @@ function V2Coach() {
             completedSetIds: Array.isArray(s.completedSetIds)
               ? s.completedSetIds.filter((id): id is string => typeof id === "string")
               : [],
+            trainingProfile: s.trainingProfile === "general" ? "general" : "recovery",
             supersetPairs: validSupersetPairs(savedWorkout, s.supersetPairs),
             targetWeights:
               s.targetWeights && typeof s.targetWeights === "object" && !Array.isArray(s.targetWeights)
@@ -458,7 +459,7 @@ function V2Coach() {
         case "start":
         case "resume":
           dispatch({ type: "start" });
-          setLiveCue(movementConfirmed(session) ? "Workout resumed." : "Confirm this movement is within your cleared exercise plan before starting.");
+          setLiveCue(movementConfirmed(session) ? "Workout resumed." : "Review your workout or movement before starting.");
           return;
         case "pause":
           stopCoachReply();
@@ -655,7 +656,7 @@ function V2Coach() {
     };
   }, [
     session.exerciseIndex, session.workout, session.phase, session.running,
-    session.clearedExerciseIds, session.setResults, session.supersetPairs,
+    session.clearedExerciseIds, session.setResults, session.supersetPairs, session.trainingProfile, session.planConfirmed,
     session.setIndex, exercise?.id, exercise?.motionKey,
     exercise?.name, exercise?.sets, exercise?.reps, targetWeight, voiceOn,
   ]);
@@ -710,7 +711,7 @@ function V2Coach() {
     if (openingStarting) return;
     if (!movementConfirmed(session)) {
       dismissOpening();
-      setLiveCue("Review and confirm the movement before starting.");
+      setLiveCue("Review your workout or movement before starting.");
       return;
     }
     setOpeningStarting(true);
@@ -850,12 +851,19 @@ function V2Coach() {
           </p>
         )}
 
+        {session.phase !== "complete" && (
+          <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Training profile">
+            <span className="text-xs text-white/65">Training:</span>
+            <button type="button" disabled={session.running} aria-pressed={session.trainingProfile === "general"} onClick={() => dispatch({ type: "set-training-profile", profile: "general" })} className={`min-h-10 rounded-lg border px-3 text-xs font-bold disabled:opacity-40 ${session.trainingProfile === "general" ? "border-cyan-300 bg-cyan-300/15 text-cyan-100" : "border-white/20"}`}>Full-body training</button>
+            <button type="button" disabled={session.running} aria-pressed={session.trainingProfile === "recovery"} onClick={() => dispatch({ type: "set-training-profile", profile: "recovery" })} className={`min-h-10 rounded-lg border px-3 text-xs font-bold disabled:opacity-40 ${session.trainingProfile === "recovery" ? "border-cyan-300 bg-cyan-300/15 text-cyan-100" : "border-white/20"}`}>Movement review</button>
+          </div>
+        )}
         {!movementConfirmed(session) && session.phase !== "complete" && (
           <section className="mt-3 rounded-xl border border-amber-300/30 bg-amber-300/5 p-3" aria-label="Movement readiness">
-            <p className="text-sm font-bold">Review before training: {exercise?.name}</p>
-            <p className="mt-1 text-xs text-white/70">Only continue if this exact movement, equipment and load are allowed under your current exercise restrictions. If unsure, skip it and check with your clinician. The coach cannot determine medical clearance.</p>
+            <p className="text-sm font-bold">{session.trainingProfile === "general" ? "Review the full workout before training" : "Review before training: " + exercise?.name}</p>
+            <p className="mt-1 text-xs text-white/70">{session.trainingProfile === "general" ? "Standing, seated and bench exercises are supported. Review the planned movements and choose Movement review if any need individual checks. Skip any unsuitable exercise." : "Only continue if this exact movement, equipment and load are allowed under your current exercise restrictions. If unsure, skip it and check with your clinician. The coach cannot determine medical clearance."}</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" disabled={session.running} onClick={() => dispatch({ type: "confirm-movement", workoutId: session.workout.id, exerciseIndex: session.exerciseIndex })} className="min-h-11 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black disabled:opacity-40">Confirm movement is permitted</button>
+              <button type="button" disabled={session.running} onClick={() => session.trainingProfile === "general" ? dispatch({ type: "confirm-plan", workoutId: session.workout.id }) : dispatch({ type: "confirm-movement", workoutId: session.workout.id, exerciseIndex: session.exerciseIndex })} className="min-h-11 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black disabled:opacity-40">{session.trainingProfile === "general" ? "Workout reviewed" : "Confirm movement is permitted"}</button>
               <button type="button" onClick={() => dispatch({ type: "skip-exercise" })} className="min-h-11 rounded-lg border border-white/20 px-3 text-xs font-bold">{currentPair ? "Skip remaining pair" : "Skip movement"}</button>
             </div>
           </section>
@@ -1231,7 +1239,7 @@ function V2Coach() {
                 </button>
               )}
               {session.supersetPairs.length > 0 && (
-                <p className="mt-2 text-xs text-cyan-200">Paired rounds: {session.supersetPairs.length}. Rest after the second movement; review each movement before training.</p>
+                <p className="mt-2 text-xs text-cyan-200">Paired rounds: {session.supersetPairs.length}. Rest after the second movement; review as required by your training profile.</p>
               )}
               {session.workout.exercises.some((item) => !approvedCoachMedia(item)) && (
                 <p role="status" className="mt-2 text-xs text-amber-200">
