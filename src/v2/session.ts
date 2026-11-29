@@ -99,10 +99,15 @@ function advance(session: V2Session): V2Session {
   if (pair?.a === exercise.id) {
     return { ...session, exerciseIndex: session.exerciseIndex + 1, phase: "transition", phaseSecondsLeft: 8, running: true };
   }
-  if (pair?.b === exercise.id && session.setIndex + 1 < exercise.sets) {
+  if (pair?.b === exercise.id) {
     const rest = exercise.restSeconds;
-    const next = { ...session, exerciseIndex: session.exerciseIndex - 1, setIndex: session.setIndex + 1 };
-    return rest > 0 ? { ...next, phase: "rest", phaseSecondsLeft: rest, running: true } : beginWork(next);
+    const anotherRound = session.setIndex + 1 < exercise.sets;
+    const nextIndex = session.exerciseIndex + (anotherRound ? -1 : 1);
+    if (nextIndex < session.workout.exercises.length) {
+      const next = { ...session, exerciseIndex: nextIndex, setIndex: anotherRound ? session.setIndex + 1 : 0 };
+      return rest > 0 ? { ...next, phase: "rest", phaseSecondsLeft: rest, running: true } : beginWork(next);
+    }
+    return { ...session, phase: "complete", running: false, phaseSecondsLeft: null };
   }
 
   if (session.setIndex + 1 < exercise.sets) {
