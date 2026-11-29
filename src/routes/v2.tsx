@@ -11,7 +11,7 @@ import { askLiveCoach } from "@/lib/coach-talk";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { useCoachSpeaking } from "@/lib/coach-voice";
 import { metricsSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
-import { patternFor } from "@/lib/vision/patterns";
+import { v2PatternFor } from "@/lib/vision/patterns";
 import {
   repsIn, setCommandHandler, setConversationHandler, startListening,
   stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn,
@@ -505,7 +505,7 @@ function V2Coach() {
           dispatch({ type: "set-mode", mode: "coach" });
           return;
         case "cameraOn":
-          void startCamera(patternFor(exercise?.motionKey) ?? patternFor(exercise?.id));
+          void startCamera(v2PatternFor(exercise?.motionKey));
           return;
         case "cameraOff":
           stopCamera();
