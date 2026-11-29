@@ -49,6 +49,8 @@ import { recommendProgression, warmupPlanFor, previousCleanStreak } from "@/v2/p
 import { saveV2History, useApp, setState, todayKey } from "@/lib/store";
 import { flexSnapshot, flexContextLine, localFlexReply, normalizeFlexProfile } from "@/lib/flex-intelligence";
 import { flexDailyPlan, dailyCheckFor, type DailyFocus, type DailyReadiness } from "@/lib/flex-daily-plan";
+import { flexMartialPlan } from "@/lib/flex-martial-plan";
+import { flexMealPlan } from "@/lib/flex-meal-plan";
 import { createV2Session, v2SessionReducer, movementConfirmed, validSupersetPairs, activeSuperset } from "@/v2/session";
 import type { V2Mode, V2Session } from "@/v2/types";
 
@@ -99,6 +101,8 @@ function V2Coach() {
   const appState = useApp();
   const shared = flexSnapshot(appState, todayKey(), mountainDayKey());
   const daily = flexDailyPlan(appState, mountainDayKey(), todayKey(), originalWorkoutForToday(), ALL_V2_WORKOUTS);
+  const martial = flexMartialPlan(appState, ALL_V2_WORKOUTS, mountainDayKey());
+  const meals = flexMealPlan(appState,todayKey());
   const [editFlexProfile, setEditFlexProfile] = useState(false);
   const [showOpening, setShowOpening] = useState(false);
   const [openingStarting, setOpeningStarting] = useState(false);
@@ -274,8 +278,8 @@ function V2Coach() {
         id: ex.id, name: ex.name, weight: session.targetWeights[ex.id] ?? 0,
         sets: Array.from({ length: ex.sets }, (_, index) =>
           session.completedSetIds.includes(ex.id + ":" + index)
-            ? session.setResults[ex.id]?.[index] ?? { reps: null, cleanForm: null }
-            : { reps: null, cleanForm: null }),
+            ? { ...(session.setResults[ex.id]?.[index] ?? { reps: null, cleanForm: null }), completed: true }
+            : { reps: null, cleanForm: null, completed: false }),
       })),
     });
   }, [hydrated, session]);
@@ -603,7 +607,7 @@ function V2Coach() {
       const dialogueBefore = coachDialogue.current.slice(-8);
       const next = session.workout.exercises[session.exerciseIndex + 1];
       const context = {
-        nutrition: (daily.headline + ". " + daily.detail + " " + flexContextLine(shared)).slice(0,1800),
+        nutrition: ("Martial arts practice focus: "+martial.current.title+". Meal plan: "+meals.prefs.meals+" meals, "+meals.prefs.pattern+" pattern. "+daily.headline+". "+daily.detail+" "+flexContextLine(shared)).slice(0,1800),
         workout: session.workout.title,
         exercise: exercise?.name,
         phase: session.phase,
@@ -1257,6 +1261,8 @@ function V2Coach() {
                   className="mt-2 min-h-11 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black disabled:opacity-35"
                   onClick={()=>{const suggested=ALL_V2_WORKOUTS.find(w=>w.id===daily.workoutId);if(!suggested)return;setWorkoutId(suggested.id);dispatch({type:"reset",workout:suggested});setLiveCue("Suggested workout selected. Review before starting.");}}>Select suggested workout</button>}
                 {daily.workoutId===session.workout.id && <p className="mt-2 text-xs text-cyan-200">Suggested workout already selected.</p>}
+                <details className="mt-3 border-t border-white/10 pt-3"><summary className="cursor-pointer text-sm font-bold">Martial arts practice progression</summary><p className="mt-2 text-xs">Current focus: {martial.current.title}. {martial.current.goal}</p>{martial.stages.map(stage=><div key={stage.title} className="mt-2"><p className="text-xs font-bold">{stage.title}</p>{stage.drills.map(drill=><p key={drill.key} className="text-xs text-white/65">{drill.key.replace(/([A-Z])/g," $1")} · {Math.min(drill.practiceDays,2)}/2 logged practice dates</p>)}</div>)}<p className="mt-2 text-xs text-white/65">{martial.note}</p></details>
+                <a href="/nutrition" className="mt-3 inline-block text-xs text-cyan-200 underline">Review your {meals.prefs.meals}-meal plan</a>
               </section>
               <section className="mt-3 rounded-xl border border-white/10 p-3" aria-label="Shared coaching profile">
                 <p className="text-sm font-bold">Your Flex coaching profile</p>
