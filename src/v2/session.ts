@@ -10,6 +10,7 @@ export type V2Action =
   | { type: "start" }
   | { type: "confirm-movement"; workoutId: string; exerciseIndex: number }
   | { type: "skip-exercise" }
+  | { type: "configure-supersets"; pairs: { a: string; b: string }[] }
   | { type: "pause" }
   | { type: "tick" }
   | { type: "complete-set" }
@@ -29,6 +30,7 @@ export function createV2Session(workout: V2Workout): V2Session {
     running: false,
     completedSetIds: [],
     clearedExerciseIds: [],
+    supersetPairs: [],
     targetWeights: {},
     setResults: {},
   };
@@ -66,9 +68,42 @@ function beginWork(session: V2Session): V2Session {
   };
 }
 
+/** Reuse only unambiguous existing adjacent, equal-set strength pairs.
+ * Unsupported/nonadjacent pairings keep the original straight-set order. */
+export function validSupersetPairs(workout: V2Workout, pairs: unknown): { a: string; b: string }[] {
+  if (!Array.isArray(pairs)) return [];
+  const used = new Set<string>();
+  const result: { a: string; b: string }[] = [];
+  for (const pair of pairs) {
+    if (!pair || typeof pair.a !== "string" || typeof pair.b !== "string" || used.has(pair.a) || used.has(pair.b)) continue;
+    const i = workout.exercises.findIndex((ex) => ex.id === pair.a);
+    const first = workout.exercises[i], second = workout.exercises[i + 1];
+    if (i < 0 || !first || !second || second.id !== pair.b ||
+        first.category !== "strength" || second.category !== "strength" ||
+        first.seconds || second.seconds || first.sets !== second.sets || first.sets < 1) continue;
+    used.add(pair.a); used.add(pair.b);
+    result.push({ a: pair.a, b: pair.b });
+  }
+  return result;
+}
+
+export function activeSuperset(session: V2Session) {
+  const id = session.workout.exercises[session.exerciseIndex]?.id;
+  return session.supersetPairs?.find((pair) => pair.a === id || pair.b === id);
+}
+
 function advance(session: V2Session): V2Session {
   const exercise = session.workout.exercises[session.exerciseIndex];
   if (!exercise) return { ...session, phase: "complete", running: false };
+  const pair = activeSuperset(session);
+  if (pair?.a === exercise.id) {
+    return { ...session, exerciseIndex: session.exerciseIndex + 1, phase: "transition", phaseSecondsLeft: 8, running: true };
+  }
+  if (pair?.b === exercise.id && session.setIndex + 1 < exercise.sets) {
+    const rest = exercise.restSeconds;
+    const next = { ...session, exerciseIndex: session.exerciseIndex - 1, setIndex: session.setIndex + 1 };
+    return rest > 0 ? { ...next, phase: "rest", phaseSecondsLeft: rest, running: true } : beginWork(next);
+  }
 
   if (session.setIndex + 1 < exercise.sets) {
     return {
@@ -117,18 +152,25 @@ function updateSetEntry(
 export function v2SessionReducer(session: V2Session, action: V2Action): V2Session {
   switch (action.type) {
     case "restore":
-      return { ...action.session, running: false, clearedExerciseIds: [] };
+      return { ...action.session, running: false, clearedExerciseIds: [], supersetPairs: validSupersetPairs(action.session.workout, action.session.supersetPairs) };
     case "set-mode":
       return { ...session, mode: action.mode };
     case "select-exercise": {
       if (action.exerciseIndex < 0 || action.exerciseIndex >= session.workout.exercises.length) {
         return session;
       }
+      // Keep in-progress paired rounds intact; skipping a pair is explicit.
+      if (session.supersetPairs.length && session.completedSetIds.length) return session;
       // Selecting a movement is preview only. No automatic start or implicit clearance.
       return {
         ...session, exerciseIndex: action.exerciseIndex, setIndex: 0,
         phase: "ready", phaseSecondsLeft: null, running: false,
       };
+    }
+    case "configure-supersets": {
+      if (session.running || session.phase !== "ready" || session.completedSetIds.length) return session;
+      return { ...session, supersetPairs: validSupersetPairs(session.workout, action.pairs),
+        exerciseIndex: 0, setIndex: 0, clearedExerciseIds: [] };
     }
     case "confirm-movement": {
       if (session.running || session.phase === "complete" ||
@@ -139,9 +181,11 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
     }
     case "skip-exercise": {
       if (session.phase === "complete") return session;
-      if (session.exerciseIndex + 1 >= session.workout.exercises.length)
+      const pair = activeSuperset(session);
+      const nextIndex = session.exerciseIndex + (pair?.a === session.workout.exercises[session.exerciseIndex]?.id ? 2 : 1);
+      if (nextIndex >= session.workout.exercises.length)
         return { ...session, phase: "complete", running: false, phaseSecondsLeft: null };
-      return { ...session, exerciseIndex: session.exerciseIndex + 1, setIndex: 0,
+      return { ...session, exerciseIndex: nextIndex, setIndex: 0,
         phase: "ready", running: false, phaseSecondsLeft: null };
     }
     case "set-target-weight":
