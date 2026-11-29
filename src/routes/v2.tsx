@@ -30,7 +30,7 @@ import {
 import { speakDetailedExercise, speakDetailedExerciseWhenReady, stopDetailedExerciseSpeech } from "@/v2/detailed-exercise-speech";
 import { playFridayPremiumCue, preloadFridayPremiumCue, stopFridayPremiumCue, hasFridayPremiumCue } from "@/v2/friday-premium-voice";
 import { playMarcusTrainer, stopMarcusTrainer } from "@/v2/marcus-trainer-audio";
-import { canSpeakCoachReply, coachReplySpeaking, speakCoachReply, stopCoachReply, subscribeCoachReplySpeech } from "@/v2/coach-reply-speech";
+import { stopCoachReply } from "@/v2/coach-reply-speech";
 import { V2TrainingCamera } from "@/v2/training-camera";
 import { M3GymRenderer } from "@/v2/renderer";
 import { hasApprovedRealTimeCoach } from "@/v2/rig-release";
@@ -137,7 +137,6 @@ function V2Coach() {
     liveFlexSpeaking,
     () => false,
   );
-  const replySpeaking = useSyncExternalStore(subscribeCoachReplySpeech, coachReplySpeaking, () => false);
   const receiveBoxing = useCallback((snapshot: BoxingSnapshot) => { latestBoxing.current = snapshot; }, []);
   const reportRound = useCallback((report: string) => { setRoundFeedback(report); }, []);
 
@@ -641,9 +640,8 @@ function V2Coach() {
           setFlexThinking(false);
           if (voiceOn) {
             const spokenByLiveFlex = await speakThroughLiveFlex(line);
-            const spokenByDevice = !spokenByLiveFlex && speakCoachReply(line);
-            setVoiceError(spokenByLiveFlex || spokenByDevice ? null :
-              "Reply shown as text because this browser could not play speech.");
+            setVoiceError(spokenByLiveFlex ? null :
+              "Reply shown as text: approved synchronized Marcus speech is not connected.");
           }
         })
         .finally(() => {
@@ -1105,7 +1103,7 @@ function V2Coach() {
                 </button>
               )}
               <p className="mt-2 text-[11px] text-white/45">
-                Marcus's approved recordings teach the workout. Live conversational replies use the device's available speech voice until synchronized Marcus is connected.
+                Marcus's approved recordings teach the workout. Unrecorded replies remain text until approved synchronized Marcus speech is connected.
               </p>
               {(flexThinking || lastCoachAnswer) && (
                 <div data-testid="flex-conversation-reply" aria-live="polite"
@@ -1126,8 +1124,6 @@ function V2Coach() {
                   )}
                 </div>
               )}
-              {replySpeaking && <p className="mt-2 text-xs font-bold text-cyan-200">Flex is answering aloud · temporary device voice</p>}
-              {voiceOn && !canSpeakCoachReply() && !liveProviderSpeaking && <p className="mt-2 text-xs text-amber-200">Browser speech unavailable; answers will still appear on screen.</p>}
               {voiceError && <p className="mt-2 text-xs text-amber-200">{voiceError}</p>}
               {voiceControlAvailable() ? (
                 <>
