@@ -44,7 +44,8 @@ import {
 } from "@/v2/live-flex-bridge";
 import { readAthletePortrait, saveAthletePortrait } from "@/v2/athlete-portrait";
 import { WorkoutOpeningScene } from "@/v2/workout-opening-scene";
-import { recommendProgression, warmupPlanFor } from "@/v2/progression";
+import { recommendProgression, warmupPlanFor, previousCleanStreak } from "@/v2/progression";
+import { saveV2History, useApp } from "@/lib/store";
 import { createV2Session, v2SessionReducer } from "@/v2/session";
 import type { V2Mode, V2Session } from "@/v2/types";
 
@@ -92,6 +93,7 @@ function V2Coach() {
   );
   const [session, dispatch] = useReducer(v2SessionReducer, workout, createV2Session);
   const [hydrated, setHydrated] = useState(false);
+  const appState = useApp();
   const [showOpening, setShowOpening] = useState(false);
   const [openingStarting, setOpeningStarting] = useState(false);
   const [athletePortrait, setAthletePortrait] = useState<string | null>(null);
@@ -254,6 +256,23 @@ function V2Coach() {
     stopFridayPremiumCue();
   }, []);
 
+  useEffect(() => {
+    if (!hydrated || session.phase !== "complete" || !session.completedSetIds.length) return;
+    saveV2History({
+      date: mountainDayKey(), workoutId: session.workout.id, title: session.workout.title,
+      elapsedSeconds: session.elapsedSeconds,
+      exercises: session.workout.exercises.filter((ex) => session.completedSetIds.some(
+        (key) => key.startsWith(ex.id + ":")
+      )).map((ex) => ({
+        id: ex.id, name: ex.name, weight: session.targetWeights[ex.id] ?? 0,
+        sets: Array.from({ length: ex.sets }, (_, index) =>
+          session.completedSetIds.includes(ex.id + ":" + index)
+            ? session.setResults[ex.id]?.[index] ?? { reps: null, cleanForm: null }
+            : { reps: null, cleanForm: null }),
+      })),
+    });
+  }, [hydrated, session]);
+
   const exercise = session.workout.exercises[session.exerciseIndex];
   const viewpoint = viewpointFor(session.mode);
   const media = approvedCoachMedia(exercise);
@@ -282,7 +301,7 @@ function V2Coach() {
           exercise,
           currentWeight: targetWeight,
           results: completedResults,
-          previousTopRangeStreak: 0,
+          previousTopRangeStreak: previousCleanStreak(appState.v2History ?? [], exercise, targetWeight, mountainDayKey()),
         })
       : null;
 
