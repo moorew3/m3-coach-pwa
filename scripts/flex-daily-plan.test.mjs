@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {dailyCheck,dailyPlan} from "../src/lib/flex-daily-plan.ts";
+const date="2026-11-29", base={days:{},nutrition:{}};
+const programs=[{id:"cast-strength",title:"Seated upper",footageLane:"cast",exercises:[{category:"strength",stageRole:"exercise"}]},{id:"boxing",title:"Controlled boxing",footageLane:"no-cast",exercises:[{category:"boxing",stageRole:"exercise"}]}];
+const ready={date,readiness:"ready",focus:"strength",lane:"cast"};
+const plan=(check=ready,patch={})=>dailyPlan({...base,...patch,flexDailyCheck:check},date,programs);
+test("daily readiness and lane expire",()=>assert.equal(dailyCheck({...ready,date:"2026-11-28"},date).lane,"unknown"));
+test("unknown lane cannot launch suggested training",()=>assert.equal(plan({...ready,lane:"unknown"}).workoutId,null));
+test("cast and no-cast footage stay separate",()=>{assert.equal(plan().workoutId,"cast-strength");assert.equal(plan({...ready,focus:"martial arts"}).workoutId,null);assert.equal(plan({...ready,lane:"no-cast",focus:"martial arts"}).workoutId,"boxing");});
+test("symptoms and low energy do not suggest workouts",()=>{for(const readiness of ["symptoms","low-energy"])assert.equal(plan({...ready,readiness}).workoutId,null);});
+test("rest day and logged completed or running session block auto suggestions",()=>{for(const patch of [{nutrition:{[date]:{trainingDay:false}}},{days:{1:{completed:true,completedAt:date+"T12:00:00Z"}}},{days:{1:{completed:false,startedAt:date+"T12:00:00Z"}}}])assert.equal(plan(ready,patch).workoutId,null);});
