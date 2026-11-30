@@ -15,7 +15,7 @@ import { metricsSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
 import { patternFor } from "@/lib/vision/patterns";
 import {
   repsIn, setCommandHandler, setConversationHandler, startListening,
-  stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn,
+  stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn, setStrictWorkoutCommands,
 } from "@/lib/voice-commands";
 import { V2_VIEWPOINTS, viewpointFor } from "@/v2/catalog";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
@@ -298,6 +298,10 @@ function V2Coach() {
     setLiveCue(null);
   }, [session.exerciseIndex, session.workout.id]);
 
+  useEffect(() => {
+    setStrictWorkoutCommands(true);
+    return () => setStrictWorkoutCommands(false);
+  }, []);
   useEffect(() => () => {
     stopMarcusCue();
     stopListening();
