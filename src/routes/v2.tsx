@@ -8,6 +8,7 @@ import { CoachMotion } from "@/components/CoachMotion";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
 import { askLiveCoach } from "@/lib/coach-talk";
+import { answerFlexLocal } from "@/lib/flex-local-advice";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { useCoachSpeaking } from "@/lib/coach-voice";
 import { metricsSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
@@ -562,9 +563,18 @@ function V2Coach() {
             exerciseIndex: Math.max(0, session.exerciseIndex - 1),
           });
           return;
-        case "repeat":
-          dispatch({ type: "select-exercise", exerciseIndex: session.exerciseIndex });
+        case "repeat": {
+          const exactAudio = sceneAudio(exercise);
+          stopRecordedCoachAudio("trainer-scene");
+          stopMarcusCue(); stopMarcusTrainer(); stopFridayPremiumCue(); stopDetailedExerciseSpeech();
+          interruptLiveFlex();
+          setLiveCue(exercise?.cues.join(". ") ?? "Select an exercise first.");
+          if (voiceOn && exercise) {
+            if (exactAudio) void playRecordedCoachAudio(exactAudio, "trainer-scene");
+            else if (!exercise.sceneId && !exercise.motionKey.startsWith("cast-")) void playMarcusTrainer(exercise.motionKey);
+          }
           return;
+        }
         case "showDemo":
           dispatch({ type: "set-mode", mode: "coach" });
           return;
@@ -674,6 +684,8 @@ function V2Coach() {
         reps: currentResult?.reps ? String(currentResult.reps) : undefined,
         next: next?.name,
         dialogue: dialogueBefore,
+        cues: exercise?.cues,
+        restRemainingSeconds: session.phase === "rest" ? session.phaseSecondsLeft ?? undefined : undefined,
         camera: {
           active: Boolean((metrics && metrics.confidence >= 0.55) || boxerReliable),
           confidence: boxerReliable ? boxer!.confidence : metrics?.confidence,
@@ -688,14 +700,24 @@ function V2Coach() {
       setLastCoachAnswer(null);
       setFlexThinking(true);
       setLiveCue(`${FLEX_NAME} is thinking…`);
-      void askLiveCoach(phrase, context)
+      // Home, nutrition and live training use the same existing local facts.
+      const sharedReply = answerFlexLocal(phrase, appState);
+      const fromShared = sharedReply.category === "safety" ||
+        /\b(daily plan|meal plan|meals per day|meal budget|what.*(?:train|workout).*today|today's workout|eat|food|nutrition|meal|protein|macros?|calories|hydration|water)\b/i.test(phrase);
+      const response = fromShared && sharedReply.category !== "help"
+        ? Promise.resolve(sharedReply.text) : askLiveCoach(phrase, context);
+      if (sharedReply.category === "safety") {
+        dispatch({type:"pause"});
+        setVisualStopped(true);
+      }
+      void response
         .then(async (reply) => {
           const observed = boxerReliable && boxer
             ? boxer.lastCorrection ||
               ("The camera recorded " + boxer.leadPunches + " completed lead-hand cycles and " +
               boxer.rearPunches + " rear-hand cycles. I cannot verify impact or hidden foot pivot.")
             : null;
-          const line = reply || observed ||
+          const line = reply || (/\b(form|camera|technique)\b/i.test(phrase) ? observed : null) ||
             "The conversation service did not answer. Try asking again; workout commands and recorded instructions still work.";
           coachDialogue.current = [
             ...coachDialogue.current,
@@ -724,7 +746,7 @@ function V2Coach() {
     };
   }, [
     session.exerciseIndex, session.workout, session.phase,
-    session.setIndex, cleared, exercise?.id, exercise?.motionKey,
+    session.setIndex, session.phaseSecondsLeft, appState, cleared, exercise?.id, exercise?.motionKey,
     exercise?.name, exercise?.sets, exercise?.reps, targetWeight, voiceOn,
   ]);
 
