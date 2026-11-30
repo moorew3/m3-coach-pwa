@@ -3,7 +3,7 @@
  * First pass is upper limbs only: root placement, torso contact, hands/props and
  * foot constraints require independent validation. Never publish to live V2.
  */
-import {Bone,Object3D,Vector3,Quaternion,QuaternionKeyframeTrack,AnimationClip} from "three";
+import {Bone,Object3D,Vector3,Quaternion,QuaternionKeyframeTrack,AnimationClip,AnimationMixer} from "three";
 import {readFile,writeFile,mkdir,readdir} from "node:fs/promises";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -99,6 +99,23 @@ export async function run(){
  for(const f of (await readdir(sourceDir)).filter(x=>x.endsWith(".motion.json"))){
   const motion=JSON.parse(await readFile(join(sourceDir,f),"utf8"));
   const retarget=retargetUpperBody(rig,motion);
+  // Replay the serialized output through the actual Three.js mixer on the GLB
+  // skeleton. This checks the named track bindings and playback, not a visual
+  // likeness or equipment-contact acceptance.
+  const replay=readRig(await readFile("public/marcus-candidates/marcus-photo-projected-review.glb"));
+  const clip=AnimationClip.parse(retarget.clip);
+  const mixer=new AnimationMixer(replay.root);
+  mixer.clipAction(clip).play();
+  mixer.setTime(0);
+  const initial=replay.joints.map(b=>b.quaternion.clone());
+  let changed=false;
+  for(let i=1;i<=10;i++){
+   mixer.setTime(clip.duration*i/11);
+   if(replay.joints.some((b,j)=>b.quaternion.angleTo(initial[j])>.01))changed=true;
+   assert.ok(replay.joints.every(b=>Number.isFinite(b.quaternion.length())&&Math.abs(b.quaternion.length()-1)<.001));
+  }
+  assert.ok(changed,"The actual candidate skeleton must move during playback");
+  mixer.stopAllAction();
   await writeFile(join(out,motion.exerciseId+".animation.json"),JSON.stringify(retarget));
   console.log("Transferred actual reference motion:",motion.exerciseId,retarget.movement.map(x=>x.joint+" "+x.reliableSamples+"/"+motion.frames.length+" "+x.rangeRadians.toFixed(3)+"rad").join("; "));
  }
