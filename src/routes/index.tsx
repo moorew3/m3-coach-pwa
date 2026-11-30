@@ -221,6 +221,13 @@ function Today() {
             <span className="mt-1 text-xs font-medium">Original strength &amp; boxing · clearance required</span>
           </a>
         </div>
+        <section className="mt-4 rounded-xl border border-amber-300/30 p-3" data-testid="five-imported-routines">
+          <h3 className="text-sm font-black">Your original routines · regular training</h3>
+          <p className="mt-1 text-xs text-muted-foreground">All five screenshot routines, exact exercise order and sets. Unavailable matching videos are explicitly marked pending.</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {["Workout A Monday","Workout B Wednesday","Workout C Friday","1 Fast Mass","2 Fast Mass"].map((title,i)=><a key={title} href={"/v2?workout="+["imported-workout-a","imported-workout-b","imported-workout-c","imported-fast-mass-1","imported-fast-mass-2"][i]} className="tap-target rounded-xl border border-border px-3 py-3 text-sm font-bold">{title}</a>)}
+          </div>
+        </section>
         <p className="mt-2 text-xs text-muted-foreground">Both open one real Coach/Hologram interface, with filmed exercises, sets, rest and approved Marcus English guidance. Empty video stages are excluded.</p>
         <details className="mt-3 rounded-xl border border-border p-3">
           <summary className="cursor-pointer text-sm font-bold">More workouts, saved sessions &amp; video review</summary>
