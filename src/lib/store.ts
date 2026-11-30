@@ -320,6 +320,7 @@ export interface AppState {
   /** Food preferences share the existing workout/nutrition data and backup. */
   flexFoodPreferences?: FlexFoodPreferences;
   flexMealPreferences?: import("./flex-meal-plan").MealPlanPreferences;
+  flexDailyCheck?: import("./flex-daily-plan").DailyCheck;
   /** Free device reader for Ask Flex; not the approved Marcus recording. */
   flexAnswerAudioEnabled?: boolean;
   startDate: string;
