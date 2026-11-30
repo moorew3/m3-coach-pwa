@@ -47,8 +47,8 @@ export function sceneForSession(session:V2Session) {
     missing:!media&&!resting&&!complete};
 }
 /** Voice-only existing preparation steps remain exact guidance, never unrelated motion. */
-export function sceneAudio(exercise?:V2Exercise): string|undefined {
-  if (!exercise?.sceneId) return;
+export function sceneAudio(exercise?:V2Exercise,lane?:"cast"|"no-cast"): string|undefined {
+  if (lane==="no-cast"||!exercise?.sceneId) return;
   // The legacy shoulder-mobility recording is not a reach-specific instruction.
   if (exercise.sceneId==='recovery-0-2') return;
   for(const stage of recovery) for(let index=0;index<stage.items.length;index++){
