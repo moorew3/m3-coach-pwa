@@ -138,6 +138,21 @@ try{
  await page.getByRole("button",{name:"Pause workout"}).click();
  await page.getByRole("button",{name:"Start workout"}).waitFor();
  console.log("✓ Clearance guard, set-to-rest breathing and pause");
+ // Regular training must not preload or display recovery footage during rest.
+ await workout.selectOption("ready-no-cast-push");
+ assert.match(await stage.getAttribute("data-scene-id"),/^canonical:/);
+ const regularClearance=page.locator('[data-testid="unified-workout-selectors"] input[type="checkbox"]');
+ for(const item of await regularClearance.all())await item.check();
+ await page.getByRole("button",{name:"Start workout"}).click();
+ await page.getByRole("button",{name:"Pause workout"}).waitFor();
+ await verifyMovingVideo("Regular no-cast bench press");
+ await page.getByRole("button",{name:"Complete set and advance"}).click();
+ assert.equal(await stage.getAttribute("data-scene-id"),"no-cast-idle");
+ await page.getByTestId("noncast-rest-stage").waitFor();
+ assert.equal(await page.getByTestId("coach-motion").count(),0);
+ await page.getByRole("button",{name:"Pause workout"}).click();
+ console.log("✓ Regular workout uses its own movement and neutral rest, never cast footage");
+
  const archived=await fetch(base+"/recovery-coach/index.html?program=A");
  assert.equal(archived.status,200,"Archive player must remain served by same origin");
  const archivedHtml=await archived.text();
