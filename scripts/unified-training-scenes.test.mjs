@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const {ALL_WORKOUTS,RECOVERY_WORKOUTS}=await import('../src/v2/unified-workouts.ts');
-const {sceneForSession,exerciseScene,REST_SCENE,COOLDOWN_SCENE,trainingSessionReducer:guardedStep}=await import('../src/v2/training-scenes.ts');
+const {sceneForSession,exerciseScene,sceneAudio,workoutFootageLane,REST_SCENE,COOLDOWN_SCENE,trainingSessionReducer:guardedStep}=await import('../src/v2/training-scenes.ts');
 const {createV2Session,v2SessionReducer:step}=await import('../src/v2/session.ts');
 const approved=JSON.parse(readFileSync(new URL('../approved-recovery-media.json',import.meta.url))).items;
 
@@ -14,15 +14,16 @@ test('all existing primary programs enter one catalog and expose Coach/Hologram 
  const source=readFileSync(new URL('../src/routes/v2.tsx',import.meta.url),'utf8');
  assert.match(source,/aria-label="Workout mode"/);assert.match(source,/<option value="coach">Coach/);assert.match(source,/<option value="hologram">Hologram/);
 });
-test('every workout and every set uses approved breathing during rest and transition; pausing stops it',()=>{
+test('every workout uses its own footage lane throughout rest, transition and completion; pause preserves timer',()=>{
  let rests=0;
  for(const workout of ALL_WORKOUTS){
+  const cast=workoutFootageLane(workout.id)==='cast';
   let s=step(createV2Session(workout),{type:'start'});
   for(let i=0;i<1000&&s.phase!=='complete';i++){
    if(s.phase==='work')s=step(s,{type:'complete-set'});
    else {
     const media=sceneForSession(s);
-    assert.equal(media.role,'rest',workout.id);assert.equal(media.media.sceneId,'C09-PRE-BREATH-R2');assert.equal(media.playing,true);
+    assert.equal(media.role,'rest',workout.id);assert.equal(media.media?.sceneId,cast?'C09-PRE-BREATH-R2':undefined);assert.equal(media.playing,cast);
     const paused=step(s,{type:'pause'});assert.equal(sceneForSession(paused).playing,false);assert.deepEqual(step(paused,{type:'tick'}),paused);
     const same=step(s,{type:'set-mode',mode:'coach'});assert.equal(same.phaseSecondsLeft,s.phaseSecondsLeft);assert.deepEqual(same.completedSetIds,s.completedSetIds);
     while(s.phase==='rest'||s.phase==='transition')s=step(s,{type:'tick'});
@@ -30,8 +31,8 @@ test('every workout and every set uses approved breathing during rest and transi
    }
   }
   assert.equal(s.phase,'complete',workout.id);
-  assert.equal(sceneForSession(s).media.sceneId,'C10-POST-BREATH-R1');
-  assert.equal(sceneForSession(s).playing,true);
+  assert.equal(sceneForSession(s).media?.sceneId,cast?'C10-POST-BREATH-R1':undefined);
+  assert.equal(sceneForSession(s).playing,cast);
   assert.deepEqual(s.setResults,{},'Timers never invent actual reps');
  }
  assert.ok(rests>100);
@@ -86,7 +87,7 @@ test('switching workouts or reloading preserves exact rest remaining and keeps e
  const restored=restoreSavedSession(data,workout,'2026-11-08');
  assert.equal(restored.phase,'rest');assert.equal(restored.phaseSecondsLeft,s.phaseSecondsLeft);assert.equal(restored.running,false);assert.deepEqual(restored.completedSetIds,s.completedSetIds);
  assert.equal(sceneForSession(restored).playing,false);
- assert.equal(sceneForSession(step(restored,{type:'start'})).playing,true);
+ assert.equal(sceneForSession(step(restored,{type:'start'})).playing,false);
  assert.equal(restoreSavedSession(data,workout,'2026-11-09'),null);
  assert.equal(restoreSavedSession('{bad',workout,'2026-11-08'),null);
 });
@@ -96,7 +97,7 @@ test('existing saved and alternate workouts preserve their movements and join th
  const workouts=workoutsForApp({savedWorkouts:[{id:'mine',name:'My workout',exercises:[e]}],days:{3:{sessionPlan:{title:'My activity',focus:'existing plan',exercises:[e]}}}});
  for(const id of ['saved-mine','session-3']){
   const w=workouts.find(x=>x.id===id);assert.equal(w.exercises[0].motionKey,'hammerCurl');assert.equal(w.exercises[0].sets,2);assert.equal(w.exercises[0].restSeconds,45);
-  const s=step(step(createV2Session(w),{type:'start'}),{type:'complete-set'});assert.equal(sceneForSession(s).media.sceneId,'C09-PRE-BREATH-R2');
+  const s=step(step(createV2Session(w),{type:'start'}),{type:'complete-set'});assert.equal(sceneForSession(s).media,undefined);assert.equal(sceneForSession(s).role,'rest');
  }
 });
 test('Workout B keeps its original press-first order and exact narration is served from the app',async()=>{
@@ -133,4 +134,24 @@ test('missing demonstrations cannot start, tick, auto-complete or count sets in 
   assert.equal(sceneForSession(s).media.sceneId,'C01-R3');
   assert.equal(s.completedSetIds.length,1,'Skipping unapproved exercise never logs a set');
  }
+});
+
+test('regular workout cannot play a cast exercise or cast narration, even with an injected approved scene',()=>{
+ const cast=RECOVERY_WORKOUTS[0].exercises[0];
+ const regular={id:'weekly-test',title:'Regular',exercises:[cast]};
+ assert.equal(workoutFootageLane(regular.id),'no-cast');
+ assert.equal(exerciseScene(cast,'no-cast'),undefined);
+ assert.equal(sceneAudio(cast,'no-cast'),undefined);
+ const session=createV2Session(regular);
+ assert.equal(sceneForSession(session).media,undefined);
+ assert.equal(guardedStep(session,{type:'start'}).running,false);
+ assert.equal(sceneForSession({...session,phase:'rest',running:true}).media,undefined);
+ assert.equal(sceneForSession({...session,phase:'complete'}).media,undefined);
+});
+test('cast recovery cannot use an otherwise approved regular movement',()=>{
+ const regular={id:'regular-curl',motionKey:'hammerCurl',name:'Hammer curl',sets:1,reps:'10',restSeconds:30};
+ assert.ok(exerciseScene(regular,'no-cast'));
+ assert.equal(exerciseScene(regular,'cast'),undefined);
+ const session=createV2Session({...RECOVERY_WORKOUTS[0],exercises:[regular]});
+ assert.equal(guardedStep(session,{type:'start'}).running,false);
 });
