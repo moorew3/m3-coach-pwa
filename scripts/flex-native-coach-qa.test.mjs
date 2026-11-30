@@ -36,7 +36,20 @@ const data = {
 };
 const totals = n => n.entries.reduce((v, x) => ({ cal: v.cal + x.cal, protein: v.protein + x.protein, carbs: v.carbs + x.carbs, fat: v.fat + x.fat }), { cal: 0, protein: 0, carbs: 0, fat: 0 });
 let testHeartRateReading = null;
+const pureModule = path => {
+  const result = ts.transpileModule(read(path), {
+    compilerOptions: {target: ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS},
+  });
+  const exports = {};
+  vm.runInNewContext(result.outputText,{exports,require: name=>{throw Error("Unexpected pure module import: "+name);}}, {timeout:3000});
+  return exports;
+};
+const dailyPlanModule = pureModule("src/lib/flex-daily-plan.ts");
+const mealPlanModule = pureModule("src/lib/flex-meal-plan.ts");
 const stub = (name) => {
+  if (name === "@/lib/flex-daily-plan") return dailyPlanModule;
+  if (name === "@/lib/flex-meal-plan") return mealPlanModule;
+  if (name === "@/v2/ready-workout-programs") return {READY_VIDEO_WORKOUTS:[]};
   if (name === "@/lib/health/hr-monitor") return { lastHeartRateReading: () => testHeartRateReading };
   if (name === "@/lib/store") return {
     currentDayNumber: () => 1, todayKey: () => now,
@@ -75,6 +88,8 @@ expect("Real logged protein in answer", answerFlexLocal("how much protein", data
 expect("Real logged calories", answerFlexLocal("how many calories", data).text.includes("700 of 2400"));
 expect("Real logged hydration", answerFlexLocal("how's my water", data).text.includes("3 of 10"));
 expect("Safety first for injured leg", answerFlexLocal("is my left leg okay to train?", data).category === "safety");
+expect("Daily plan answers use the real new module", answerFlexLocal("daily plan",data).text.includes("How are you feeling today?"));
+expect("Meal planning answers use the real new module", answerFlexLocal("meal plan",data).text.includes("5 meals using 2400 kcal"));
 expect("Uses existing workout plan", answerFlexLocal("what is my workout", data).text.includes("Upper Body Recovery"));
 expect("No auto food logging in guidance", answerFlexLocal("what should I eat", data).text.includes("nothing is automatically counted"));
 data.nutrition[now].entries.push({ id: "2", name: "salmon", cal: 450, protein: 38, carbs: 5, fat: 28 });
