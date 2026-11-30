@@ -108,11 +108,16 @@ jobs:
           M3_CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: node scripts/flex-motion-extraction-browser.mjs
 
+      - name: Transfer real reference movement to the existing 24-joint candidate rig
+        run: node scripts/flex-retarget-motion.mjs
+
       - name: Retain owner-controlled extracted motion data
         uses: actions/upload-artifact@v4
         with:
           name: m3-flex-motion-library
-          path: artifacts/motion-library/*.motion.json
+          path: |
+            artifacts/motion-library/*.motion.json
+            artifacts/motion-transfer/*.animation.json
           retention-days: 30
           if-no-files-found: error
 
