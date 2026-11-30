@@ -23,6 +23,7 @@ import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-w
 import { useApp } from "@/lib/store";
 import { restoreSavedSession } from "@/v2/saved-session";
 import { workoutsForApp } from "@/v2/unified-workouts";
+import { SCREENSHOT_WORKOUTS, screenshotWorkout, screenshotMediaReady } from "@/v2/screenshot-workouts";
 import { READY_VIDEO_WORKOUTS } from "@/v2/ready-workout-programs";
 import { speakCastCoach } from "@/v2/cast-coach-voice";
 import { claimMarcusOwnerPairingLink } from "@/lib/marcus-live-client";
@@ -99,7 +100,7 @@ function V2Coach() {
   const directGlasses = urlSearch.get("display") === "glasses";
   const directProjection = directGlasses || urlSearch.get("focus") === "1" || urlSearch.get("display") === "1";
   const appState = useApp();
-  const ALL_V2_WORKOUTS = useMemo(()=>workoutsForApp(appState),[appState.savedWorkouts,appState.days]);
+  const ALL_V2_WORKOUTS = useMemo(()=>[...SCREENSHOT_WORKOUTS,...workoutsForApp(appState)],[appState.savedWorkouts,appState.days]);
   const workoutById = (id:string|null|undefined)=>ALL_V2_WORKOUTS.find(w=>w.id===id);
   // New sessions open the ORIGINAL plan for today, not the shortened V2 showcase.
   // Paused older sessions are still restored below and can be resumed safely.
@@ -337,6 +338,11 @@ function V2Coach() {
     }
     // No missing clip can advance the rep counter or substitute another outfit.
     // Skip an unplayable stage only in its existing program and remain paused.
+    if(screenshotWorkout(session.workout.id)) {
+      setVisualStopped(true);
+      setVoiceError("Original workout preserved. Matching video unavailable; paused without skipping or counting sets.");
+      return;
+    }
     const next=session.workout.exercises.findIndex((item,index)=>{
       const media=exerciseScene(item,workoutFootageLane(session.workout.id));
       return index>session.exerciseIndex && !!media?.url && !failedVideoUrls.current.has(media.url);
@@ -872,17 +878,21 @@ function V2Coach() {
     <section data-testid="unified-workout-selectors" className="my-3 grid grid-cols-2 gap-2 rounded-2xl bg-[#111820] p-3">
       <label className="col-span-2 text-xs font-semibold text-white/60">Workout
         <select aria-label="Workout" value={session.workout.id} onChange={e=>chooseWorkout(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-white/15 bg-[#080b0f] px-3 text-sm text-white">
+          <optgroup label="YOUR FIVE IMPORTED ROUTINES · NO CAST">
+            {SCREENSHOT_WORKOUTS.map(w=><option key={w.id} value={w.id}>{w.title} · {screenshotMediaReady(w)}/{w.exercises.length} video-ready</option>)}
+          </optgroup>
           <optgroup label="REGULAR WORKOUTS · NO CAST">
-            {ALL_V2_WORKOUTS.filter(w=>workoutFootageLane(w.id)==="no-cast").map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
+            {ALL_V2_WORKOUTS.filter(w=>workoutFootageLane(w.id)==="no-cast"&&!screenshotWorkout(w.id)).map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
           </optgroup>
           <optgroup label="CAST RECOVERY · SEPARATE WORKOUTS">
             {ALL_V2_WORKOUTS.filter(w=>workoutFootageLane(w.id)==="cast").map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
           </optgroup>
         </select>
       </label>
+      {screenshotWorkout(session.workout.id) && <p className="col-span-2 text-xs text-amber-100" data-testid="screenshot-workout-status">{screenshotMediaReady(session.workout)} of {session.workout.exercises.length} matching videos available. All {session.workout.exercises.reduce((n,e)=>n+e.sets,0)} prescribed sets preserved. Reps and weights were not in the screenshots; confirm before exercising. Missing videos are blocked, not silently skipped.</p>}
       <label className="min-w-0 text-xs font-semibold text-white/60">Exercise
         <select aria-label="Exercise" value={session.exerciseIndex} onChange={e=>{stopRecordedCoachAudio("trainer-scene");dispatch({type:"select-exercise",exerciseIndex:Number(e.target.value)});}} className="mt-1 min-h-11 w-full rounded-xl border border-white/15 bg-[#080b0f] px-2 text-sm text-white">
-          {session.workout.exercises.map((e,i)=><option key={e.id} value={i}>{i+1}. {e.name}</option>)}
+          {session.workout.exercises.map((e,i)=><option key={e.id} value={i}>{i+1}. {e.name}{screenshotWorkout(session.workout.id)&&!exerciseScene(e,"no-cast")?" · video pending":""}</option>)}
         </select>
       </label>
       <label className="min-w-0 text-xs font-semibold text-white/60">Mode
