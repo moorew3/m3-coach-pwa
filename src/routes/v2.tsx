@@ -453,6 +453,7 @@ function V2Coach() {
     }
 
     if (message) {
+      if (session.phase==="work" && exercise.limitedLegLoading) message = "Light leg loading only. Stay within your permitted range and resistance. " + message;
       setLiveCue(message);
       if (voiceOn) {
         let cancelled = false;
@@ -898,7 +899,7 @@ function V2Coach() {
       {session.workout.requiresClearance && <details className="col-span-2 rounded-xl bg-black/30 p-3" open={!cleared}>
         <summary className="cursor-pointer text-xs font-bold text-cyan-100">{workoutFootageLane(session.workout.id)==="no-cast"?"Non-cast workout clearance":"Seated setup"} {cleared?"confirmed":"· confirm before starting"}</summary>
         {(workoutFootageLane(session.workout.id)==="no-cast"
-          ? ["My clinician cleared standing and full weight-bearing exercise; my left leg is no longer under non-weight-bearing restrictions.","These no-cast videos match my current abilities and my knee and shoulder restrictions.","I have clearance for this intensity and will stop for pain or swelling."]
+          ? ["My clinician permits the movements and weight-bearing required by this workout; I will stay within my current restrictions.","These no-cast videos match my current abilities and my knee and shoulder restrictions.","I will use only permitted light resistance for direct leg work, avoid heavy loading, and stop for pain or swelling."]
           : ["My clinician has cleared these seated movements and resistance.","I will keep my left leg supported and follow my actual weight-bearing restrictions.","My clinician cleared this duration and effort; I will stop for new pain, swelling or cast pressure."]).map((text,i)=><label key={text} className="mt-3 flex items-start gap-2 text-xs leading-relaxed"><input type="checkbox" aria-label={text} checked={clearance[i]} onChange={e=>setClearance(old=>old.map((v,j)=>j===i?e.target.checked:v))} className="mt-0.5 size-5 shrink-0"/>{text}</label>)}
       </details>}
     </section>
@@ -1190,6 +1191,7 @@ function V2Coach() {
                   <div className="h-full rounded-full bg-cyan-300 transition-[width]"
                     style={{ width: `${exerciseProgress}%` }} />
                 </div>
+                {exercise?.limitedLegLoading && <p role="status" className="mt-2 text-xs font-bold text-amber-100" data-testid="light-leg-warning">Light leg work only · no automatic load increases · use only permitted resistance.</p>}
                 {projectionFocus && !cleared && <button type="button" onClick={()=>setProjectionSettingsOpen(true)} className="mt-2 min-h-10 w-full rounded-lg border border-amber-300/40 text-xs font-bold text-amber-100">Review workout clearance to enable Start</button>}
                 {projectionFocus && voiceError && <p role="alert" className="mt-2 text-xs text-amber-200">{voiceError}</p>}
                 <div className="mt-3 grid grid-cols-3 gap-2">
