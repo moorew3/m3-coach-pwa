@@ -53,11 +53,11 @@ export function existingExercise(e:SessionExercise):V2Exercise {
  * Do not derive a safe pound limit from a previous working weight. */
 export function isDirectLegLoading(ex:V2Exercise):boolean {
  const key=(ex.motionKey+" "+ex.name).toLowerCase();
- return /squat|lunge|leg[ -]?(press|extension|curl)|hamstring[ -]?curl|calf[ -]?raise|deadlift|glute[ -]?bridge|step[ -]?up|hip[ -]?thrust|knee[ -]?extension/.test(key);
+ return ex.loadClass==="lower" || /squat|lunge|leg[ -]?(press|extension|curl)|hamstring[ -]?curl|calf[ -]?raise|deadlift|glute[ -]?bridge|step[ -]?up|hip[ -]?thrust|knee[ -]?extension/.test(key);
 }
 export function applyLightLegRestriction(w:V2Workout):V2Workout {
  if(workoutFootageLane(w.id)==="cast")return w;
- return {...w,requiresClearance:true,exercises:w.exercises.map(e=>isDirectLegLoading(e)?{
+ return {...w,requiresClearance:true,exercises:w.exercises.filter(e=>!/(?:jump|plyometric|burpee|sprint|box[ -]?hop)/i.test(e.motionKey+" "+e.name)).map(e=>isDirectLegLoading(e)?{
    ...e,limitedLegLoading:true,warmupStyle:"none",cues:["Light leg loading only; confirm the movement, resistance and range are permitted before starting.",...e.cues]
  }:e)};
 }
