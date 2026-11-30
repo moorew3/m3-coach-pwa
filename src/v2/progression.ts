@@ -31,6 +31,7 @@ export function warmupPlanFor(
   targetWeight: number,
   increment = 5,
 ): WarmupStep[] {
+  if (exercise.limitedLegLoading) return [{label:"Easy preparation",percent:null,reps:"Comfortable controlled practice",weight:null,note:"Only clinician-permitted resistance and range; no heavy warm-up or automatic loading."}];
   if (exercise.warmupStyle === "none" || targetWeight <= 0) return [];
 
   if (exercise.warmupStyle === "small") {
@@ -75,6 +76,7 @@ export function warmupPlanFor(
 }
 
 export function defaultLoadIncrease(exercise: V2Exercise) {
+  if (exercise.limitedLegLoading) return 0;
   if (exercise.loadClass === "lower" || exercise.loadClass === "machine") return 10;
   if (exercise.loadClass === "upper") return 5;
   return 0;
@@ -91,6 +93,7 @@ export function recommendProgression({
   results: SetResult[];
   previousTopRangeStreak: number;
 }): ProgressionDecision {
+  if (exercise.limitedLegLoading) return {action:"repeat",nextWeight:currentWeight,topRangeStreak:0,reason:"Light lower-body restriction: no automatic weight increase. Use only the load and range your clinician permits; reduce or stop if symptoms develop."};
   const range = exercise.repRange;
   if (!range || exercise.loadClass === "bodyweight" || currentWeight <= 0) {
     return {
