@@ -2,7 +2,7 @@ name: Build Check
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/m3-flex-projection-focus-dub-combined-20261108]
   push:
     branches:
       - "feature/**"
