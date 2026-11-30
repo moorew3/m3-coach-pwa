@@ -317,6 +317,8 @@ export interface FlexFoodPreferences {
   flavor: "chocolate" | "strawberry" | "plain";
 }
 export interface AppState {
+  /** Owner-confirmed equipment; unknown is never assumed available. */
+  flexGymEquipment?: import("../v2/gym-profile").GymProfile;
   /** Food preferences share the existing workout/nutrition data and backup. */
   flexFoodPreferences?: FlexFoodPreferences;
   flexMealPreferences?: import("./flex-meal-plan").MealPlanPreferences;
