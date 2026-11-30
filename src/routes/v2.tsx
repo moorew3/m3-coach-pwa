@@ -20,7 +20,8 @@ import {
 import { V2_VIEWPOINTS, viewpointFor } from "@/v2/catalog";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
 
-import { useApp } from "@/lib/store";
+import { useApp, setState } from "@/lib/store";
+import { GYM_EQUIPMENT, equipmentStatus, equipmentNeeds, regularLoadPolicy, type GymEquipmentStatus, type LegTrainingMode } from "@/v2/gym-profile";
 import { restoreSavedSession } from "@/v2/saved-session";
 import { workoutsForApp } from "@/v2/unified-workouts";
 import { SCREENSHOT_WORKOUTS, screenshotWorkout, screenshotMediaReady } from "@/v2/screenshot-workouts";
@@ -121,6 +122,20 @@ function V2Coach() {
   const [motionReadyKey, setMotionReadyKey] = useState("");
   const [activeMotionKey, setActiveMotionKey] = useState("");
   const [clearance, setClearance] = useState([false, false, false]);
+  const [legTrainingMode,setLegTrainingMode]=useState<LegTrainingMode>("light");
+  const [newGymItem,setNewGymItem]=useState("");
+  const updateGymItem=(id:string,status:GymEquipmentStatus)=>setState(s=>({...s,flexGymEquipment:{...s.flexGymEquipment,[id]:status}}));
+  const changeLegTrainingMode=(mode:LegTrainingMode)=>{
+    if(session.running||workoutFootageLane(session.workout.id)==="cast"||mode===legTrainingMode)return;
+    const original=workoutById(session.workout.id);
+    if(!original||original.exercises.map(e=>e.id).join("|")!==session.workout.exercises.map(e=>e.id).join("|"))return;
+    if(mode==="clinician-cleared"&&!window.confirm("Only choose this when your clinician has explicitly cleared your return to increased leg resistance. This is not a medical clearance. Previous heavy targets will not be reused."))return;
+    const weights={...session.targetWeights};
+    for(const e of original.exercises)if(e.limitedLegLoading)delete weights[e.id];
+    dispatch({type:"restore",session:{...session,workout:regularLoadPolicy(original,mode),running:false,targetWeights:weights}});
+    setLegTrainingMode(mode);setClearance([false,false,false]);
+    stopMarcusTrainer();stopMarcusCue();stopDetailedExerciseSpeech();stopRecordedCoachAudio("trainer-scene");
+  };
   const cleared = !session.workout.requiresClearance || clearance.every(Boolean);
   const chooseWorkout = (id: string) => {
     const next = workoutById(id);
@@ -135,7 +150,7 @@ function V2Coach() {
     let restored:V2Session|null=null;
     try {restored=restoreSavedSession(window.localStorage.getItem(V2_LOCAL_SAVE+":"+id),next,mountainDayKey());} catch { /* optional local history */ }
     setVisualStopped(false);
-    setWorkoutId(id); if(restored)dispatch({type:"restore",session:restored});else dispatch({type:"reset", workout:next}); setClearance([false,false,false]); setSetupOpen(Boolean(next.requiresClearance)); setLiveCue(null); setVoiceError(null);
+    setLegTrainingMode("light"); setWorkoutId(id); if(restored)dispatch({type:"restore",session:restored});else dispatch({type:"reset", workout:next}); setClearance([false,false,false]); setSetupOpen(Boolean(next.requiresClearance)); setLiveCue(null); setVoiceError(null);
     const address=new URL(window.location.href); address.searchParams.set("workout",id);
     window.history.replaceState(window.history.state,"",address.pathname+address.search+address.hash);
   };
@@ -906,10 +921,21 @@ function V2Coach() {
           : "NO CAST ONLY · Original no-cast coach footage. Not for non-weight-bearing recovery."}
         {" "}Source voices muted. Approved English Marcus only.
       </p>}
+      {workoutFootageLane(session.workout.id)==="no-cast" && <label className="col-span-2 text-xs font-semibold text-white/75">Leg resistance plan (current session only)
+        <select data-testid="leg-resistance-plan" aria-label="Leg resistance plan" disabled={session.running} value={legTrainingMode} onChange={e=>changeLegTrainingMode(e.target.value as LegTrainingMode)} className="mt-1 min-h-11 w-full rounded-xl border border-white/15 bg-[#080b0f] px-2 text-sm text-white"><option value="light">Light resistance · current restrictions</option><option value="clinician-cleared">Gradual return · clinician cleared</option></select>
+        <span className="mt-1 block text-white/60">Light mode is the default for every new or resumed workout. Never raise leg resistance before clearance.</span>
+      </label>}
+      <details className="col-span-2 rounded-xl border border-white/15 p-3" data-testid="gym-equipment-profile">
+        <summary className="cursor-pointer text-xs font-bold text-cyan-100">My gym · equipment inventory</summary>
+        <p className="my-2 text-xs text-white/65">Confirm what is available now. The entire workout library stays intact; missing or unconfirmed equipment is flagged, never substituted.</p>
+        {[...GYM_EQUIPMENT.map(e=>({id:e.id as string,label:e.label as string})),...Object.keys(appState.flexGymEquipment??{}).filter(k=>k.startsWith("custom:")).map(k=>({id:k,label:k.slice(7)}))].map(item=><label key={item.id} className="my-2 flex items-center justify-between gap-2 text-xs"><span>{item.label}</span><select aria-label={item.label} value={equipmentStatus(appState.flexGymEquipment,item.id)} onChange={e=>updateGymItem(item.id,e.target.value as GymEquipmentStatus)} className="min-h-10 rounded border border-white/20 bg-[#080b0f] px-2 text-white"><option value="unconfirmed">Confirm</option><option value="available">Available</option><option value="unavailable">Unavailable</option></select></label>)}
+        <div className="mt-3 flex gap-2"><input aria-label="Add gym equipment" value={newGymItem} maxLength={70} onChange={e=>setNewGymItem(e.target.value)} placeholder="New equipment" className="min-w-0 flex-1 rounded border border-white/20 bg-[#080b0f] px-2 text-sm"/><button type="button" disabled={!newGymItem.trim()} onClick={()=>{const name=newGymItem.trim();if(name){updateGymItem("custom:"+name,"unconfirmed");setNewGymItem("");}}} className="rounded border border-cyan-300/40 px-3 py-2 text-xs">Add</button></div>
+        {equipmentNeeds(exercise,appState.flexGymEquipment).filter(e=>e.status!=="available").map((e,i)=><p key={i} className="mt-1 text-xs text-amber-100">{e.label}: {e.status==="unavailable"?"unavailable":"not confirmed"} · check before exercise.</p>)}
+      </details>
       {session.workout.requiresClearance && <details className="col-span-2 rounded-xl bg-black/30 p-3" open={!cleared}>
         <summary className="cursor-pointer text-xs font-bold text-cyan-100">{workoutFootageLane(session.workout.id)==="no-cast"?"Non-cast workout clearance":"Seated setup"} {cleared?"confirmed":"· confirm before starting"}</summary>
         {(workoutFootageLane(session.workout.id)==="no-cast"
-          ? ["My clinician permits the movements and weight-bearing required by this workout; I will stay within my current restrictions.","These no-cast videos match my current abilities and my knee and shoulder restrictions.","I will use only permitted light resistance for direct leg work, avoid heavy loading, and stop for pain or swelling."]
+          ? ["My clinician permits the movements and weight-bearing required by this workout; I will stay within my current restrictions.","These no-cast videos match my current abilities and my knee and shoulder restrictions.",legTrainingMode==="light"?"I will use only permitted light resistance for direct leg work, avoid heavy loading, and stop for pain or swelling.":"My clinician has cleared gradual leg-resistance progression; I will begin conservatively, stay within prescribed limits, and stop for symptoms."]
           : ["My clinician has cleared these seated movements and resistance.","I will keep my left leg supported and follow my actual weight-bearing restrictions.","My clinician cleared this duration and effort; I will stop for new pain, swelling or cast pressure."]).map((text,i)=><label key={text} className="mt-3 flex items-start gap-2 text-xs leading-relaxed"><input type="checkbox" aria-label={text} checked={clearance[i]} onChange={e=>setClearance(old=>old.map((v,j)=>j===i?e.target.checked:v))} className="mt-0.5 size-5 shrink-0"/>{text}</label>)}
       </details>}
     </section>
