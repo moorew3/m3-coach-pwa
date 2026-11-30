@@ -80,7 +80,7 @@ export function retargetUpperBody(rig,motion){
   }
  }
  const tracks=bindings.map(b=>new QuaternionKeyframeTrack(b.name+".quaternion",b.times,b.values));
- assert.ok(bindings.every(b=>b.valid>=2),"Insufficient reliable joint observations");
+ assert.ok(bindings.every(b=>b.valid>=2 && b.valid/frames.length>=.8),"Insufficient reliable joint observations: "+bindings.map(b=>b.name+" "+b.valid+"/"+frames.length).join(", "));
  const movement=bindings.map(b=>{
    const q=new Quaternion().fromArray(b.values);let max=0;
    for(let i=4;i<b.values.length;i+=4)max=Math.max(max,q.angleTo(new Quaternion().fromArray(b.values,i)));
@@ -96,8 +96,10 @@ export async function run(){
  const rig=readRig(await readFile("public/marcus-candidates/marcus-photo-projected-review.glb"));
  assert.ok(rig.joints.length>=24);
  await mkdir(out,{recursive:true});
+ const report=[];
  for(const f of (await readdir(sourceDir)).filter(x=>x.endsWith(".motion.json"))){
   const motion=JSON.parse(await readFile(join(sourceDir,f),"utf8"));
+  try {
   const retarget=retargetUpperBody(rig,motion);
   // Replay the serialized output through the actual Three.js mixer on the GLB
   // skeleton. This checks the named track bindings and playback, not a visual
@@ -117,7 +119,11 @@ export async function run(){
   assert.ok(changed,"The actual candidate skeleton must move during playback");
   mixer.stopAllAction();
   await writeFile(join(out,motion.exerciseId+".animation.json"),JSON.stringify(retarget));
+  report.push({id:motion.exerciseId,lane:motion.lane,status:"replayed-review-only",movement:retarget.movement});
   console.log("Transferred actual reference motion:",motion.exerciseId,retarget.movement.map(x=>x.joint+" "+x.reliableSamples+"/"+motion.frames.length+" "+x.rangeRadians.toFixed(3)+"rad").join("; "));
+  }catch(error){report.push({id:motion.exerciseId,lane:motion.lane,status:"blocked",reason:String(error.message??error)});console.log("Motion transfer blocked:",motion.exerciseId,String(error.message??error));}
  }
+ await writeFile(join(out,"transfer-report.json"),JSON.stringify(report,null,2));
+ assert.ok(report.some(r=>r.id==="C01-R3"&&r.status==="replayed-review-only"),"Known baseline must replay on actual skeleton");
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await run();
