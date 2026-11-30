@@ -103,6 +103,19 @@ jobs:
           M3_CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: node scripts/v2-current-browser-smoke.mjs
 
+      - name: Extract reusable motion from actual approved exercise footage
+        env:
+          M3_CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: node scripts/flex-motion-extraction-browser.mjs
+
+      - name: Retain owner-controlled extracted motion data
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-flex-motion-library
+          path: artifacts/motion-library/*.motion.json
+          retention-days: 30
+          if-no-files-found: error
+
       - name: Check actual candidate Marcus 3D rendering on Galaxy Fold viewport
         env:
           M3_CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
