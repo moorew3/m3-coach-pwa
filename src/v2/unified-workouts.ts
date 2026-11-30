@@ -49,6 +49,18 @@ export function existingExercise(e:SessionExercise):V2Exercise {
   motionKey:e.mirror??'unavailable',repRange:range?[Number(range[1]),Number(range[2])]:undefined,
   cues:[e.notes??'Use the setup prescribed for this exercise.','Keep the movement controlled.','Breathe steadily.'],warmupStyle:'none'};
 }
+/** Preserve upper-body training; treat direct lower-body loading independently of video costume.
+ * Do not derive a safe pound limit from a previous working weight. */
+export function isDirectLegLoading(ex:V2Exercise):boolean {
+ const key=(ex.motionKey+" "+ex.name).toLowerCase();
+ return /squat|lunge|leg[ -]?(press|extension|curl)|hamstring[ -]?curl|calf[ -]?raise|deadlift|glute[ -]?bridge|step[ -]?up|hip[ -]?thrust|knee[ -]?extension/.test(key);
+}
+export function applyLightLegRestriction(w:V2Workout):V2Workout {
+ if(workoutFootageLane(w.id)==="cast")return w;
+ return {...w,requiresClearance:true,exercises:w.exercises.map(e=>isDirectLegLoading(e)?{
+   ...e,limitedLegLoading:true,warmupStyle:"none",cues:["Light leg loading only; confirm the movement, resistance and range are permitted before starting.",...e.cues]
+ }:e)};
+}
 /** Preserve all source prescriptions and history; trim EMPTY or unmatched footage only
  * from the interactive workout player. The original workout data itself is untouched.
  * A missing video must not create a frozen/static/blank playable stage.
@@ -57,6 +69,6 @@ export function workoutsForApp(state:Pick<AppState,'savedWorkouts'|'days'>):V2Wo
  const saved=state.savedWorkouts.filter(w=>w.exercises.length>0).map(w=>({id:'saved-'+w.id,title:w.name,focus:'Your saved workout',exercises:w.exercises.map(existingExercise)}));
  const selected=Object.entries(state.days).flatMap(([day,log])=>log.sessionPlan?.exercises.length?[{id:'session-'+day,title:log.sessionPlan.title,focus:log.sessionPlan.focus,exercises:log.sessionPlan.exercises.map(existingExercise)}]:[]);
  const verified=[...READY_VIDEO_WORKOUTS,...ALL_WORKOUTS,...saved,...selected];
- return verified.map(w=>({...w,exercises:w.exercises.filter(ex=>Boolean(exerciseScene(ex,workoutFootageLane(w.id))?.url))}))
+ return verified.map(w=>({...w,exercises:w.exercises.filter(ex=>Boolean(exerciseScene(ex,workoutFootageLane(w.id))?.url))})).map(applyLightLegRestriction)
    .filter(w=>w.exercises.length>0);
 }
