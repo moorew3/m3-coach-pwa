@@ -161,6 +161,15 @@ function V2Coach() {
   const [lastCoachAnswer, setLastCoachAnswer] = useState<string | null>(null);
   const [flexQuestion, setFlexQuestion] = useState("");
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [audioTest, setAudioTest] = useState<"idle"|"playing"|"failed">("idle");
+  const testCoachAudio = async () => {
+    unlockRecordedCoachAudio();
+    setVoiceOn(true);
+    stopMarcusTrainer(); stopMarcusCue(); stopDetailedExerciseSpeech(); stopRecordedCoachAudio("trainer-scene"); stopRecordedCoachAudio("audio-test");
+    setVoiceError(null);
+    const started = await playRecordedCoachAudio("/media/marcus-trainer/voiceOn.mp3","audio-test");
+    setAudioTest(started?"playing":"failed");
+  };
   // Hide secondary settings without losing workout/session state or the exact approved media.
   // Initialize from the routed URL before paint, so direct RayNeo links never
   // flash the standard phone coach or depend on hydration/effect timing.
@@ -418,6 +427,8 @@ function V2Coach() {
     if (lastDirectedCue.current === eventKey) return;
     lastDirectedCue.current = eventKey;
     // A new movement must not inherit the previous movement's spoken cue.
+    stopRecordedCoachAudio("audio-test");
+    stopMarcusTrainer();
     stopMarcusCue();
     stopFridayPremiumCue();
     stopDetailedExerciseSpeech();
@@ -454,7 +465,7 @@ function V2Coach() {
             : session.phase === "work" && lane==="cast" && exercise.motionKey.startsWith("cast-")
               ? await speakCastCoach(exercise,controller.signal).catch(()=>false)
             : session.phase === "work" && lane==="no-cast"
-            ? await playMarcusTrainer(exercise.motionKey)
+            ? await playMarcusTrainer(exercise.motionKey, session.setIndex === 0 ? "full" : session.setIndex % 2 === 1 ? "movement" : "breathing")
             : session.phase === "transition" && lane==="no-cast"
               ? await playMarcusTrainer(exercise.motionKey, "name")
               : await speakDetailedExerciseWhenReady(message);
@@ -465,6 +476,7 @@ function V2Coach() {
         return () => {
           cancelled = true;
           controller.abort();
+          stopMarcusTrainer();
           stopFridayPremiumCue();
           stopDetailedExerciseSpeech();
     stopRecordedCoachAudio("trainer-scene");
@@ -480,7 +492,7 @@ function V2Coach() {
 
   // Brief reminders during the set; never infer unseen reps or form.
   useEffect(() => {
-    if (!session.running || !exercise || !["work", "rest"].includes(session.phase) || media?.embeddedAudio || exercise.sceneId) return;
+    if (!session.running || !exercise || !["work", "rest", "transition"].includes(session.phase)) return;
     const key = `${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase}`;
     if (coachingClock.current.key !== key) {
       coachingClock.current = { key, start: session.elapsedSeconds, last: "" };
@@ -489,7 +501,7 @@ function V2Coach() {
     const elapsed = session.elapsedSeconds - coachingClock.current.start;
     let checkpoint = "";
     let message = "";
-    if (session.phase === "rest" && session.phaseSecondsLeft === 5) {
+    if ((session.phase === "rest" || session.phase === "transition") && session.phaseSecondsLeft === 5) {
       checkpoint = "ready";
       message = `Five seconds. Get ready for ${exercise.name}, set ${session.setIndex + 1}.`;
     } else if (session.phase === "rest" && elapsed >= 25 && elapsed % 30 === 25 && (session.phaseSecondsLeft ?? 0) > 20) {
@@ -510,7 +522,8 @@ function V2Coach() {
     setLiveCue(message);
     if (voiceOn) {
       if (checkpoint.startsWith("form:")) {
-        void playMarcusTrainer(exercise.motionKey, Math.floor(elapsed / 30) % 2 === 0 ? "movement" : "breathing");
+        if (lane === "no-cast") void playMarcusTrainer(exercise.motionKey, Math.floor(elapsed / 30) % 2 === 0 ? "movement" : "breathing");
+        else if (sceneAudio(exercise,lane)) void playRecordedCoachAudio(sceneAudio(exercise,lane)!, "trainer-scene");
       } else speakDetailedExercise(message);
     }
   }, [session.elapsedSeconds, session.running, session.phaseSecondsLeft, session.phase, session.setIndex, session.exerciseIndex, session.workout.id, exercise, voiceOn]);
@@ -787,7 +800,9 @@ function V2Coach() {
   };
 
   const toggleWorkout = () => {
+    stopRecordedCoachAudio("audio-test");
     if (session.running) {
+      stopMarcusTrainer();
       stopMarcusCue();
       stopFridayPremiumCue();
       stopDetailedExerciseSpeech();
@@ -1175,6 +1190,8 @@ function V2Coach() {
                   <div className="h-full rounded-full bg-cyan-300 transition-[width]"
                     style={{ width: `${exerciseProgress}%` }} />
                 </div>
+                {projectionFocus && !cleared && <button type="button" onClick={()=>setProjectionSettingsOpen(true)} className="mt-2 min-h-10 w-full rounded-lg border border-amber-300/40 text-xs font-bold text-amber-100">Review workout clearance to enable Start</button>}
+                {projectionFocus && voiceError && <p role="alert" className="mt-2 text-xs text-amber-200">{voiceError}</p>}
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   <button type="button" onClick={toggleWorkout}
                     disabled={session.phase === "complete" || !cleared || ((session.phase === "ready" || session.phase === "work") && !stageMedia && !realTimeRigReady)}
@@ -1234,6 +1251,10 @@ function V2Coach() {
               </div>
             )}
             {projectionFocus && selectorPanel}
+            {glassesMode && <section className="rounded-2xl border border-cyan-300/25 bg-black/40 p-3">
+              <button type="button" data-testid="marcus-glasses-audio-test" disabled={session.running} onClick={()=>void testCoachAudio()} className="min-h-12 w-full rounded-xl border border-cyan-300/40 px-3 text-sm font-bold text-cyan-100 disabled:opacity-40">Test Marcus audio</button>
+              <p role="status" className="mt-2 text-xs text-white/80">{audioTest==="playing"?"Marcus recording started. Confirm you hear it through the glasses.":audioTest==="failed"?"Audio could not start. Try again with the glasses connected.":"Test while paused or before starting. No workout progress is recorded."}</p>
+            </section>}
             {!projectionFocus && (
               <section data-testid="m3-secondary-workout-actions"
                 className="rounded-2xl border border-white/10 bg-white/[.035] p-3">
