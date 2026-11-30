@@ -7,6 +7,12 @@ import { v2SessionReducer, type V2Action } from './session';
 import { hasApprovedRealTimeCoach } from './rig-release';
 import type { V2Exercise, V2Session } from './types';
 export type TrainingScene = {url:string;sceneId:string;label:string;audioUrl?:string;embeddedAudio?:boolean};
+/** Only the existing explicit recovery programs may use cast footage.
+ * New, custom, weekly and unknown workout IDs are regular by default.
+ * Keep this independent from the catalog to avoid circular imports. */
+export function workoutFootageLane(id:string):"cast"|"no-cast" {
+  return id==="recovery"||id==="A"||id==="B"||["ready-cast-a","ready-cast-b","ready-cast-c"].includes(id)?"cast":"no-cast";
+}
 const trusted = new Map<string,TrainingScene>();
 recovery.forEach((stage,phase)=>stage.items.forEach((item,index)=>{
   const id=item.id ?? `recovery-${phase}-${index}`;
@@ -16,10 +22,13 @@ recovery.forEach((stage,phase)=>stage.items.forEach((item,index)=>{
 // public/recovery-coach/scene-library.js. It is not approved for timed playback.
 export const REST_SCENE = trusted.get('C09-PRE-BREATH-R2')!;
 export const COOLDOWN_SCENE = trusted.get('C10-POST-BREATH-R1')!;
-export function exerciseScene(exercise?:V2Exercise):TrainingScene|undefined {
+export function exerciseScene(exercise?:V2Exercise, lane?:"cast"|"no-cast"):TrainingScene|undefined {
   if (!exercise) return;
-  if (exercise.sceneId) return trusted.get(exercise.sceneId);
+  if (exercise.sceneId) return lane==="no-cast"?undefined:trusted.get(exercise.sceneId);
+  if(lane==="cast" || exercise.motionKey.startsWith("cast-")) return undefined;
   const media=approvedCoachMedia(exercise);
+  // A future legacy alias must not reintroduce one of the cast source URLs.
+  if(media&&[...trusted.values()].some(scene=>scene.url===media.url))return undefined;
   return media?{url:media.url,sceneId:`canonical:${exercise.motionKey}`,label:exercise.name}:undefined;
 }
 export function sceneForSession(session:V2Session) {
@@ -30,8 +39,9 @@ export function sceneForSession(session:V2Session) {
   // recovery video during its rest or completion phase. No approved no-cast
   // breathing film exists; the UI presents the original full-body coach
   // reference at rest without pretending it is an animated demonstration.
-  const noCastIdle = session.workout.id.startsWith('ready-no-cast-') && (resting || complete);
-  const media=noCastIdle?undefined:complete?COOLDOWN_SCENE:resting?REST_SCENE:exerciseScene(exercise);
+  const lane=workoutFootageLane(session.workout.id);
+  const noCastIdle = lane==='no-cast' && (resting || complete);
+  const media=noCastIdle?undefined:complete?COOLDOWN_SCENE:resting?REST_SCENE:exerciseScene(exercise,lane);
   return {media,role:complete?'cooldown':resting?'rest':exercise?.stageRole??'exercise',
     playing:Boolean(media&&(complete||session.running&&session.phase==='work'||session.running&&resting)),
     missing:!media&&!resting&&!complete};
@@ -52,7 +62,8 @@ export function sceneAudio(exercise?:V2Exercise): string|undefined {
 export function trainingSessionReducer(session:V2Session, action:V2Action):V2Session {
   const canDemonstrate=(s:V2Session)=> {
     const e=s.workout.exercises[s.exerciseIndex];
-    return Boolean(exerciseScene(e)||hasApprovedRealTimeCoach(e?.motionKey));
+    const lane=workoutFootageLane(s.workout.id);
+    return Boolean(exerciseScene(e,lane)||(lane==='no-cast'&&!e?.sceneId&&hasApprovedRealTimeCoach(e?.motionKey)));
   };
   if ((session.phase==='ready'||session.phase==='work') && !canDemonstrate(session)
       && ['start','tick','complete-set'].includes(action.type))
