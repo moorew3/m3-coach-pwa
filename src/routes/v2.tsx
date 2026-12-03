@@ -453,7 +453,7 @@ function V2Coach() {
               setIndex: session.setIndex, reps: observed.reps,
             });
           }
-          dispatch({ type: "complete-set" });
+          dispatch({ type: "complete-set", expectedExerciseIndex: session.exerciseIndex, expectedSetIndex: session.setIndex });
           setLiveCue("Set complete. Keep moving with the coach.");
           return;
         }
@@ -465,7 +465,7 @@ function V2Coach() {
             setLiveCue("You are already between sets. The workout will continue automatically.");
             return;
           }
-          dispatch({ type: "complete-set" });
+          dispatch({ type: "complete-set", expectedExerciseIndex: session.exerciseIndex, expectedSetIndex: session.setIndex });
           return;
         case "previous":
           dispatch({
@@ -933,7 +933,7 @@ function V2Coach() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => dispatch({ type: "complete-set" })}
+                      onClick={() => dispatch({ type: "complete-set", expectedExerciseIndex: session.exerciseIndex, expectedSetIndex: session.setIndex })}
                       disabled={session.phase !== "work"}
                       className="grid size-11 place-items-center rounded-xl bg-white/15 disabled:opacity-35"
                       aria-label="Complete set and advance"
