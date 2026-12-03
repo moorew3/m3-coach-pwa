@@ -10,7 +10,7 @@ export type V2Action =
   | { type: "start" }
   | { type: "pause" }
   | { type: "tick" }
-  | { type: "complete-set" }
+  | { type: "complete-set"; expectedExerciseIndex?: number; expectedSetIndex?: number }
   | { type: "next" }
   | { type: "reset"; workout: V2Workout };
 
@@ -138,6 +138,7 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
         cleanForm: action.cleanForm,
       });
     case "start":
+      if (session.phase === "complete") return session;
       return session.phase === "ready" ? beginWork(session) : { ...session, running: true };
     case "pause":
       return { ...session, running: false };
@@ -157,6 +158,10 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
       return next;
     }
     case "complete-set": {
+      // Reject late voice/UI events so a rest or a newer set cannot be logged as done.
+      if (session.phase !== "work") return session;
+      if (action.expectedExerciseIndex !== undefined && action.expectedExerciseIndex !== session.exerciseIndex) return session;
+      if (action.expectedSetIndex !== undefined && action.expectedSetIndex !== session.setIndex) return session;
       const completedSetIds = session.completedSetIds.includes(setKey(session))
         ? session.completedSetIds
         : [...session.completedSetIds, setKey(session)];
