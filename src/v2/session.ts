@@ -10,7 +10,7 @@ export type V2Action =
   | { type: "start" }
   | { type: "pause" }
   | { type: "tick" }
-  | { type: "complete-set" }
+  | { type: "complete-set"; expectedExerciseIndex?: number; expectedSetIndex?: number }
   | { type: "next" }
   | { type: "reset"; workout: V2Workout };
 
@@ -156,6 +156,8 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
     }
     case "complete-set": {
       if (!session.running || session.phase !== "work") return session;
+      if (action.expectedExerciseIndex !== undefined && action.expectedExerciseIndex !== session.exerciseIndex) return session;
+      if (action.expectedSetIndex !== undefined && action.expectedSetIndex !== session.setIndex) return session;
       const completedSetIds = session.completedSetIds.includes(setKey(session))
         ? session.completedSetIds
         : [...session.completedSetIds, setKey(session)];
