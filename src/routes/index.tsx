@@ -32,6 +32,7 @@ import { ReadinessCheck } from "@/components/ReadinessCheck";
 import { LEGACY_MODE_KEY } from "@/components/LegacyRouteGate";
 import { readRecoveryProgress, safeLocalRecoveryStorage, recoveryTitle, type RecoveryProgress } from "@/lib/recovery-progress";
 import { SubstitutionSelect } from "@/components/SubstitutionSelect";
+import { SCREENSHOT_WORKOUTS, screenshotMediaReady } from "@/v2/screenshot-workouts";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -80,8 +81,20 @@ function CleanToday() {
           <p className="mt-2 text-center text-xs text-muted-foreground">Review your workout before starting.</p>
         </div>
       </section>
+      <section className="mt-5 rounded-2xl border border-primary/30 bg-card p-4" data-testid="primary-five-routines">
+        <h2 className="text-xl font-bold">Your five strength routines</h2>
+        <p className="mt-1 text-xs text-muted-foreground">Original exercise order and set counts. Video coverage is registration only; pending movements remain listed. Confirm reps, rest and clearance before training.</p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          {SCREENSHOT_WORKOUTS.map(w => (
+            <a key={w.id} href={"/v2?workout=" + w.id} className="tap-target flex flex-col justify-center rounded-xl border border-border px-4 py-3">
+              <span className="font-bold">{w.title}</span>
+              <span className="mt-1 text-xs text-muted-foreground">{w.exercises.length} exercises · {w.exercises.reduce((n,e)=>n+e.sets,0)} sets · {screenshotMediaReady(w)}/{w.exercises.length} videos registered</span>
+            </a>
+          ))}
+        </div>
+      </section>
       <div className="mt-4 grid grid-cols-2 gap-3">
-        <Link to="/recovery" search={{ program: "recovery" }} className="tap-target rounded-2xl border border-border p-4 text-sm font-bold">Seated recovery</Link>
+        <Link to="/recovery" search={{ program: "recovery" }} className="tap-target rounded-2xl border border-border p-4 text-sm font-bold">Optional seated recovery</Link>
         <a href="/v2?focus=1" data-testid="open-hologram-display" className="tap-target rounded-2xl border border-border p-4 text-sm font-bold">Hologram display</a>
       </div>
       <p className="mt-3 text-xs leading-relaxed text-muted-foreground">Display mode follows the same workout. Use Samsung Smart View with your connected TV or projector; the physical hologram effect depends on your display hardware.</p>
