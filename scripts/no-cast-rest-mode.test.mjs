@@ -58,6 +58,6 @@ test('one Coach/Hologram interface shows neutral full-body rest, never labels it
  assert.match(player,/data-testid="noncast-rest-stage"/);
  assert.match(player,/src=\{COACH_REFERENCE\}/);
  assert.match(player,/!stageMedia && !noCastIdlePhase/);
- assert.match(player,/session\.phase === "complete" && footageLaneFor\(session\.workout\.id\)!=="no-cast"/);
+ assert.match(player,/session\.phase === "complete" && workoutFootageLane\(session\.workout\.id\)!=="no-cast"/);
  assert.match(player,/data-testid="motion-pending-stage"/,'unapproved exercise still fails closed');
 });

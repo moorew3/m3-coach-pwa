@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M3 FLEX Movement Library</title>
+<style>body{margin:0;background:#0b1016;color:#f4f8fa;font:16px system-ui}main{max-width:720px;margin:auto;padding:20px}h1{font-size:24px}label{display:block;margin:12px 0}input,select,button{font:inherit;min-height:44px;max-width:100%;box-sizing:border-box}button{background:#8ae1ee;color:#092029;font-weight:700;border:0;border-radius:8px;padding:8px 14px;margin:5px}button:disabled{opacity:.45}video{width:100%;max-height:40vh;background:#000}small{color:#b6c5cf}a{color:#8ae1ee}progress{width:100%}</style></head>
+<body><main><a href="./">Back to form check</a><h1>M3 FLEX movement capture</h1>
+<p>Convert your existing movement videos to reusable 33-point motion data. Processing happens on this device. This does not train or approve a new avatar.</p>
+<label>Source exercise ID <input id="key" maxlength="100" placeholder="e.g. C01-R3"></label>
+<label>Footage lane <select id="lane"><option value="cast">Cast recovery</option><option value="no-cast">Regular</option></select></label>
+<label>Original owned or approved reference video <input id="file" type="file" accept="video/*"></label>
+<video id="video" controls muted playsinline preload="metadata"></video>
+<p><button id="extract" disabled>Extract movement</button><button id="cancel" disabled>Cancel</button><button id="save" disabled>Save motion JSON</button></p><progress id="progress" max="1" value="0"></progress><p id="status" role="status">Choose a reference video.</p><small>Low-confidence or missing joints are retained as missing observations; no invented poses. Extracted tracks are review-only and never activate the live trainer.</small>
+</main><script type="module">
+const $=id=>document.getElementById(id);
+let tracker=null,selected=null,objectUrl=null,result=null,controller=null;
+const mark=msg=>{$("status").textContent=msg};
+const samplePoint=p=>p&&[p.x,p.y,p.z].every(Number.isFinite)?[p.x,p.y,p.z,Number.isFinite(p.visibility)?p.visibility:null]:null;
+const waitEvent=(el,event,signal,timeout=12000)=>new Promise((resolve,reject)=>{
+ const clean=()=>{clearTimeout(timer);el.removeEventListener(event,done);el.removeEventListener("error",fail);signal.removeEventListener("abort",fail)};
+ const done=()=>{clean();resolve()};const fail=()=>{clean();reject(new Error("Video interrupted or unreadable"))};
+ const timer=setTimeout(fail,timeout);
+ el.addEventListener(event,done,{once:true});el.addEventListener("error",fail,{once:true});signal.addEventListener("abort",fail,{once:true});
+ if(signal.aborted)fail();
+});
+$("file").onchange=()=>{
+ if(controller)controller.abort();result=null;$("save").disabled=true;
+ if(objectUrl)URL.revokeObjectURL(objectUrl);
+ selected=$("file").files[0]??null;$("extract").disabled=!selected;
+ if(selected){objectUrl=URL.createObjectURL(selected);$("video").src=objectUrl;mark("Ready to extract locally.");}else mark("Choose a reference video.");
+};
+$("cancel").onclick=()=>controller?.abort();
+$("extract").onclick=async()=>{
+ if(!selected||controller)return;
+ const id=$("key").value.trim();if(!id){mark("Enter the exact movement ID first.");return;}
+ if(selected.size>150*1024*1024){mark("Use a clip under 150 MB.");return;}
+ const source=selected,lane=$("lane").value;controller=new AbortController();const signal=controller.signal;
+ $("extract").disabled=true;$("cancel").disabled=false;$("save").disabled=true;$("file").disabled=true;result=null;mark("Loading local pose model…");
+ try{
+ const v=$("video");v.pause();
+ if(v.readyState<2)await waitEvent(v,"loadeddata",signal);
+ if(!Number.isFinite(v.duration)||v.duration<=0||v.duration>120)throw Error("Use a finite reference clip up to 120 seconds.");
+ const {FilesetResolver,PoseLandmarker}=await import("./vendor/vision_bundle.mjs");
+ const vision=await FilesetResolver.forVisionTasks("./vendor/wasm");
+ tracker=await PoseLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:"./vendor/pose_landmarker_lite.task",delegate:"CPU"},runningMode:"VIDEO",numPoses:1,minPoseDetectionConfidence:.55,minPosePresenceConfidence:.55,minTrackingConfidence:.55});
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await source.arrayBuffer()))).map(x=>x.toString(16).padStart(2,"0")).join("");
+ const fps=8,frames=[],count=Math.max(1,Math.ceil(v.duration*fps));let observed=0;
+ for(let i=0;i<count;i++){
+  if(signal.aborted)throw Error("Cancelled");
+  const t=Math.min(i/fps,Math.max(0,v.duration-.04));
+  if(Math.abs(v.currentTime-t)>.001){const waiting=waitEvent(v,"seeked",signal);v.currentTime=t;await waiting;}
+  const pose=tracker.detectForVideo(v,Math.round(i*1000/fps));
+  const points=pose.landmarks?.[0],world=pose.worldLandmarks?.[0];
+  if(points?.length===33)observed++;
+  frames.push({tMs:Math.round(t*1000),landmarks:points?.length===33?points.map(samplePoint):null,worldLandmarks:world?.length===33?world.map(samplePoint):null});
+  $("progress").value=(i+1)/count;mark("Extracted "+(i+1)+" / "+count+" frames");await new Promise(r=>setTimeout(r,0));
+ }
+ if(observed===0)throw Error("No pose detected. Do not use this source.");
+ result={schema:"m3-flex-motion-v1",exerciseId:id,lane,source:{filename:source.name,sha256:hash,seconds:v.duration,width:v.videoWidth,height:v.videoHeight},fps,observedFrames:observed,coverage:observed/frames.length,frames,releaseStatus:"review-only",rigApproved:false};
+ $("save").disabled=false;mark("Captured "+observed+" / "+frames.length+" frames. Review only; not an approved rig animation.");
+ }catch(e){mark(String(e?.message??e));}
+ finally{tracker?.close();tracker=null;controller=null;$("cancel").disabled=true;$("file").disabled=false;$("extract").disabled=!selected;}
+};
+$("save").onclick=()=>{if(!result)return;const blob=new Blob([JSON.stringify(result)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=result.exerciseId.replace(/[^a-z0-9_-]/gi,"_")+".motion.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+</script></body></html>

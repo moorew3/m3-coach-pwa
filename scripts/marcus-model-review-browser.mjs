@@ -48,6 +48,15 @@ try {
  const viewer=page.getByTestId("marcus-review-3d");
  const image=await viewer.screenshot({path:"artifacts/marcus-photo-3d-review-mobile.png",timeout:12000});
  assert.ok(image.byteLength>18000,"Rejected diagnostic GLB must load only on request");
+ // Actual extracted C01 movement, not synthetic bones: assert deformation
+ // of the original textured SkinnedMesh on the Fold-width WebGL renderer.
+ await page.getByTestId("marcus-motion-import").setInputFiles("artifacts/motion-transfer/C01-R3.animation.json");
+ await page.getByTestId("marcus-motion-status").waitFor();
+ await page.waitForFunction(()=>document.querySelector('[data-testid="marcus-motion-status"]')?.textContent?.includes("Skinned mesh movement detected"),null,{timeout:30000});
+ await viewer.screenshot({path:"artifacts/marcus-motion-transfer-diagnostic.png",timeout:12000});
+ await page.getByRole("button",{name:"Stop diagnostic animation"}).click();
+ await page.getByTestId("marcus-motion-status").waitFor({state:"detached"});
+ console.log("PASS: real captured animation deforms original candidate skinned mesh; diagnostic only");
  const details=page.getByTestId("marcus-review-compare");
  assert.equal(await details.getAttribute("open"),null);
  await details.locator("summary").click();

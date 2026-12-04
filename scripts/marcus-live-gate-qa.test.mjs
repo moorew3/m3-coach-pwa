@@ -61,7 +61,9 @@ const env={
   HEYGEN_API_KEY:"not-a-real-api-key",
   FLEX_MARCUS_OWNER_TOKEN_SHA256:createHash("sha256").update("a".repeat(43)).digest("hex"),
 };
-const b={exports:{}, Buffer, process:{env}, Request, Date, URL,
+let testNow = Date.UTC(2026,10,8);
+class TestDate extends Date { static now(){return testNow;} }
+const b={exports:{}, Buffer, process:{env}, Request, Date:TestDate, URL,
   require:(name)=>{
     if(name==="node:crypto")return crypto;
     if(name==="@/lib/paid-ai-access")return {aiError:(status,message)=>({status,message}),
@@ -81,4 +83,6 @@ check("Invalid token rejected",!f.verifyMarcusOwner(new Request(okReq.url,{heade
 check("Wrong origin rejected",f.authorizeMarcusOwner(new Request(okReq.url,{headers:{"x-m3-flex-owner":"a".repeat(43),"origin":"https://bad.example"}})).status===403);
 check("Correct token authorized",f.authorizeMarcusOwner(okReq)===null);
 check("Missing enable flag blocks speech",f.authorizeMarcusOwner(okReq)===null && !f.marcusVoiceConfigured({...env,FLEX_MARCUS_TTS_ENABLED:"false"},Date.UTC(2026,10,8)));
+testNow=Date.UTC(2026,11,1);
+check("Expired offer blocks even a correctly paired owner",f.authorizeMarcusOwner(okReq)?.status===503);
 console.log("M3 FLEX owner-paired free Marcus QA passed: "+n+" checks; no network, charge, or speech generated.");

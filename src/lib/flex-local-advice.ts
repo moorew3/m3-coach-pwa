@@ -6,6 +6,9 @@ import { currentDayNumber, getNutrition, nutritionTotals, todayKey, type AppStat
 import { nutritionCoachSnapshot } from "@/lib/nutrition-coach";
 import { planForDay } from "@/data/program";
 import { lastHeartRateReading } from "@/lib/health/hr-monitor";
+import { dailyPlan } from "@/lib/flex-daily-plan";
+import { flexMealPlan } from "@/lib/flex-meal-plan";
+import { READY_VIDEO_WORKOUTS } from "@/v2/ready-workout-programs";
 
 export const foodPreferencesFor = (s: AppState): FlexFoodPreferences => ({
   avoidCheese: true, preferLactoseFree: true, flavor: "chocolate",
@@ -46,6 +49,15 @@ export function answerFlexLocal(
     return reply("safety", "Stop exercising. Chest pain, fainting or trouble breathing may be an emergency. Seek urgent medical help.");
   if (/\b(pain|hurt|numb|tingling|dizzy|dizziness|left leg|boot|injury|injured)\b/.test(q))
     return reply("safety", "Do not load your injured LEFT leg or train through pain. Keep it supported and unloaded and follow your treating clinician's restrictions. Stop for new pain, swelling, dizziness or numbness.");
+  if (/\b(daily plan|what.*(?:train|workout).*today|what is my training|today's workout)\b/.test(q)) {
+    const plan=dailyPlan(state,todayKey(),READY_VIDEO_WORKOUTS);
+    return reply("training",plan.headline+". "+plan.detail);
+  }
+  if (/\b(meal plan|meals per day|meal budget)\b/.test(q)) {
+    const plan=flexMealPlan(state,todayKey());
+    if(!plan.valid)return reply("nutrition","Review your saved calorie and protein targets before planning meals.");
+    return reply("nutrition",plan.prefs.meals+" meals using "+plan.target+" kcal and "+plan.protein+" g protein in saved daily targets. "+plan.meals.map(m=>m.label+": "+m.calories+" kcal, "+m.protein+" g protein").join("; ")+". "+plan.note);
+  }
   if (/\b(heart[ -]?rate|pulse|bpm)\b/.test(q)) {
     const reading = lastHeartRateReading();
     if (!reading) return reply("training", "I do not have a fresh heart-rate reading. Connect a compatible Bluetooth heart-rate monitor from the workout screen, then ask again. I will not guess.");

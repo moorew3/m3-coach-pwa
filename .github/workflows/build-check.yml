@@ -2,14 +2,15 @@ name: Build Check
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/m3-flex-projection-focus-dub-combined-20261108]
   push:
     branches:
       - "feature/**"
+      - "upgrade/flex-unified-release"
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -102,6 +103,26 @@ jobs:
           M3_CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: node scripts/v2-current-browser-smoke.mjs
 
+      - name: Extract reusable motion from actual approved exercise footage
+        env:
+          M3_CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: node scripts/flex-motion-extraction-browser.mjs
+
+      - name: Transfer real reference movement to the existing 24-joint candidate rig
+        run: node scripts/flex-retarget-motion.mjs
+
+      - name: Retain owner-controlled extracted motion data
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-flex-motion-library
+          path: |
+            artifacts/motion-library/*.motion.json
+            artifacts/motion-transfer/*.animation.json
+            artifacts/motion-library/capture-report.json
+            artifacts/motion-transfer/transfer-report.json
+          retention-days: 30
+          if-no-files-found: error
+
       - name: Check actual candidate Marcus 3D rendering on Galaxy Fold viewport
         env:
           M3_CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
@@ -154,7 +175,7 @@ jobs:
   # This job only tests an isolated ephemeral runner container: no deployment.
   container-smoke:
     name: Portable container startup
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read

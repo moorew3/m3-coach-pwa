@@ -32,6 +32,7 @@ import { ReadinessCheck } from "@/components/ReadinessCheck";
 import { LEGACY_MODE_KEY } from "@/components/LegacyRouteGate";
 import { readRecoveryProgress, safeLocalRecoveryStorage, recoveryTitle, type RecoveryProgress } from "@/lib/recovery-progress";
 import { SubstitutionSelect } from "@/components/SubstitutionSelect";
+import { SCREENSHOT_WORKOUTS, screenshotMediaReady } from "@/v2/screenshot-workouts";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -80,8 +81,20 @@ function CleanToday() {
           <p className="mt-2 text-center text-xs text-muted-foreground">Review your workout before starting.</p>
         </div>
       </section>
+      <section className="mt-5 rounded-2xl border border-primary/30 bg-card p-4" data-testid="primary-five-routines">
+        <h2 className="text-xl font-bold">Your five strength routines</h2>
+        <p className="mt-1 text-xs text-muted-foreground">Original exercise order and set counts. Video coverage is registration only; pending movements remain listed. Confirm reps, rest and clearance before training.</p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          {SCREENSHOT_WORKOUTS.map(w => (
+            <a key={w.id} href={"/v2?workout=" + w.id} className="tap-target flex flex-col justify-center rounded-xl border border-border px-4 py-3">
+              <span className="font-bold">{w.title}</span>
+              <span className="mt-1 text-xs text-muted-foreground">{w.exercises.length} exercises · {w.exercises.reduce((n,e)=>n+e.sets,0)} sets · {screenshotMediaReady(w)}/{w.exercises.length} videos registered</span>
+            </a>
+          ))}
+        </div>
+      </section>
       <div className="mt-4 grid grid-cols-2 gap-3">
-        <Link to="/recovery" search={{ program: "recovery" }} className="tap-target rounded-2xl border border-border p-4 text-sm font-bold">Seated recovery</Link>
+        <Link to="/recovery" search={{ program: "recovery" }} className="tap-target rounded-2xl border border-border p-4 text-sm font-bold">Optional seated recovery</Link>
         <a href="/v2?focus=1" data-testid="open-hologram-display" className="tap-target rounded-2xl border border-border p-4 text-sm font-bold">Hologram display</a>
       </div>
       <p className="mt-3 text-xs leading-relaxed text-muted-foreground">Display mode follows the same workout. Use Samsung Smart View with your connected TV or projector; the physical hologram effect depends on your display hardware.</p>
@@ -209,9 +222,7 @@ function Today() {
       <section data-testid="m3-unified-workout-picker" className="surface-card mb-5 rounded-2xl p-4">
         <h2 className="text-xl font-bold">M3 FLEX · Choose your workout</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          One app for the approved seated Recovery Coach, Equipment A, Equipment B,
-          your original weekly workouts and the full scene library. The same
-          original Flex and Marcus media stay protected.
+          Choose regular training or a separate cast recovery workout. The two never share exercise, warm-up, rest or cooldown footage.
         </p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2" data-testid="video-ready-cast-nocast-programs">
           <a href="/v2?workout=ready-cast-a" className="tap-target flex min-h-16 flex-col items-center justify-center rounded-xl border-2 border-cyan-300 bg-cyan-300/15 px-3 py-3 text-center text-base font-black text-cyan-100">
@@ -223,17 +234,24 @@ function Today() {
             <span className="mt-1 text-xs font-medium">Original strength &amp; boxing · clearance required</span>
           </a>
         </div>
+        <section className="mt-4 rounded-xl border border-amber-300/30 p-3" data-testid="five-imported-routines">
+          <h3 className="text-sm font-black">Your original routines · regular training</h3>
+          <p className="mt-1 text-xs text-muted-foreground">All five screenshot routines, exact exercise order and sets. Unavailable matching videos are explicitly marked pending.</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {["Workout A Monday","Workout B Wednesday","Workout C Friday","1 Fast Mass","2 Fast Mass"].map((title,i)=><a key={title} href={"/v2?workout="+["imported-workout-a","imported-workout-b","imported-workout-c","imported-fast-mass-1","imported-fast-mass-2"][i]} className="tap-target rounded-xl border border-border px-3 py-3 text-sm font-bold">{title}</a>)}
+          </div>
+        </section>
         <p className="mt-2 text-xs text-muted-foreground">Both open one real Coach/Hologram interface, with filmed exercises, sets, rest and approved Marcus English guidance. Empty video stages are excluded.</p>
         <details className="mt-3 rounded-xl border border-border p-3">
           <summary className="cursor-pointer text-sm font-bold">More workouts, saved sessions &amp; video review</summary>
         <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          <a href="/v2?workout=recovery" data-testid="open-m3-flex-movie"
+          <a href="/v2?workout=ready-no-cast-push" data-testid="open-m3-flex-movie"
             className="tap-target flex min-h-14 items-center justify-center rounded-xl border-2 border-lime-400 bg-lime-400/20 px-3 text-center text-sm font-black text-lime-100">
-            Coach workout · Shared screen
+            Regular coach workout · Shared screen
           </a>
-          <a href="/v2?workout=recovery&focus=1" data-testid="open-m3-flex-continuous"
+          <a href="/v2?workout=ready-no-cast-push&focus=1" data-testid="open-m3-flex-continuous"
             className="tap-target flex min-h-14 items-center justify-center rounded-xl border border-cyan-400 bg-cyan-400/10 px-3 text-center text-sm font-bold text-cyan-100">
-            Hologram workout · Shared screen
+            Regular hologram workout · Shared screen
           </a>
           <a href="/playable/#review" data-testid="open-m3-flex-approvals"
             className="tap-target flex min-h-14 items-center justify-center rounded-xl border border-amber-400 bg-amber-400/10 px-3 text-center text-sm font-bold text-amber-100">
@@ -247,6 +265,7 @@ function Today() {
           <Link to="/basketball" data-testid="open-live-basketball" className="tap-target flex min-h-14 items-center justify-center rounded-xl border border-cyan-500/60 bg-cyan-500/10 px-3 text-center text-sm font-bold text-cyan-200">
             Basketball · Live camera technique
           </Link>
+          <p className="col-span-full mt-1 text-xs font-black uppercase tracking-wide text-cyan-200">Cast recovery workouts only</p>
           <Link to="/recovery" search={{ program: "recovery" }}
             className="tap-target flex items-center justify-center rounded-xl bg-primary px-3 text-center text-sm font-bold text-primary-foreground">
             Recovery · 5 approved moves
@@ -259,6 +278,7 @@ function Today() {
             className="tap-target flex items-center justify-center rounded-xl border border-primary px-3 text-center text-sm font-bold">
             Workout B · INNSTAR &amp; arms
           </Link>
+          <p className="col-span-full mt-1 text-xs font-black uppercase tracking-wide text-amber-200">Regular workout library</p>
           <button type="button" onClick={requestLegacyCoach}
             className="tap-target rounded-xl border border-border bg-elevated px-3 text-center text-sm font-bold">
             Original weekly strength &amp; cardio

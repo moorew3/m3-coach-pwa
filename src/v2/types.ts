@@ -32,6 +32,8 @@ export type V2Exercise = {
   warmupStyle?: "compound" | "small" | "none";
   loadClass?: "upper" | "lower" | "machine" | "bodyweight";
   optional?: boolean;
+  /** Owner-selected light lower-body restriction; not medical clearance. */
+  limitedLegLoading?: boolean;
   sceneId?: string;
   stageRole?: "preparation" | "exercise" | "cooldown";
   transitionSeconds?: number;

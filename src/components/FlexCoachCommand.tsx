@@ -7,6 +7,7 @@ import { Link } from "@tanstack/react-router";
 import { Apple, ArrowRight, Check, Dumbbell, ShieldCheck, TrendingUp, Waves } from "lucide-react";
 import { foodPreferencesFor } from "@/lib/flex-local-advice";
 import { FlexConversation } from "@/components/FlexConversation";
+import { FlexDailyPlan } from "@/components/FlexDailyPlan";
 import { nutritionCoachSnapshot } from "@/lib/nutrition-coach";
 import {
   currentDayNumber, getNutrition, setState, todayKey, updateNutrition, useApp,
@@ -91,6 +92,7 @@ export function FlexCoachCommand({ compact = false }: { compact?: boolean }) {
       </div>
       <p className="mt-1 text-[10px] text-muted-foreground">Daily totals reflect only food and water you have recorded.</p>
 
+      {!compact && <FlexDailyPlan />}
       <FlexConversation />
       <details className="mt-2 rounded-xl border border-border bg-elevated/40 p-2.5">
         <summary className="cursor-pointer text-xs font-bold">Food preferences (used for meal ideas)</summary>

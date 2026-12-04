@@ -8,24 +8,27 @@ import { CoachMotion } from "@/components/CoachMotion";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
 import { askLiveCoach } from "@/lib/coach-talk";
+import { answerFlexLocal } from "@/lib/flex-local-advice";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { useCoachSpeaking } from "@/lib/coach-voice";
 import { metricsSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
 import { patternFor } from "@/lib/vision/patterns";
 import {
   repsIn, setCommandHandler, setConversationHandler, startListening,
-  stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn,
+  stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn, setStrictWorkoutCommands,
 } from "@/lib/voice-commands";
 import { V2_VIEWPOINTS, viewpointFor } from "@/v2/catalog";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
-import { approvedCoachMedia, nextApprovedCoachMedia } from "@/v2/approved-coach-media";
-import { useApp } from "@/lib/store";
+
+import { useApp, setState } from "@/lib/store";
+import { GYM_EQUIPMENT, equipmentStatus, equipmentNeeds, regularLoadPolicy, type GymEquipmentStatus, type LegTrainingMode } from "@/v2/gym-profile";
 import { restoreSavedSession } from "@/v2/saved-session";
 import { workoutsForApp } from "@/v2/unified-workouts";
-import { READY_VIDEO_WORKOUTS, footageLaneFor } from "@/v2/ready-workout-programs";
+import { SCREENSHOT_WORKOUTS, screenshotWorkout, screenshotMediaReady } from "@/v2/screenshot-workouts";
+import { READY_VIDEO_WORKOUTS } from "@/v2/ready-workout-programs";
 import { speakCastCoach } from "@/v2/cast-coach-voice";
 import { claimMarcusOwnerPairingLink } from "@/lib/marcus-live-client";
-import { sceneForSession, exerciseScene, sceneAudio, COOLDOWN_SCENE, trainingSessionReducer as v2SessionReducer } from "@/v2/training-scenes";
+import { sceneForSession, exerciseScene, sceneAudio, workoutFootageLane, COOLDOWN_SCENE, trainingSessionReducer as v2SessionReducer } from "@/v2/training-scenes";
 import { playMarcusCue, preloadMarcusAudio, stopMarcusCue } from "@/v2/marcus-cue-audio";
 import {
   unlockRecordedCoachAudio,
@@ -98,14 +101,14 @@ function V2Coach() {
   const directGlasses = urlSearch.get("display") === "glasses";
   const directProjection = directGlasses || urlSearch.get("focus") === "1" || urlSearch.get("display") === "1";
   const appState = useApp();
-  const ALL_V2_WORKOUTS = useMemo(()=>workoutsForApp(appState),[appState.savedWorkouts,appState.days]);
+  const ALL_V2_WORKOUTS = useMemo(()=>[...SCREENSHOT_WORKOUTS,...workoutsForApp(appState)],[appState.savedWorkouts,appState.days]);
   const workoutById = (id:string|null|undefined)=>ALL_V2_WORKOUTS.find(w=>w.id===id);
   // New sessions open the ORIGINAL plan for today, not the shortened V2 showcase.
   // Paused older sessions are still restored below and can be resumed safely.
   // Use the explicitly requested workout on the FIRST render. Glasses and
   // phone deep links must never flash today's unrelated default exercise.
   const [workoutId, setWorkoutId] = useState(() =>
-    ALL_V2_WORKOUTS.find(w => w.id === urlSearch.get("workout"))?.id ?? READY_VIDEO_WORKOUTS[0].id
+    ALL_V2_WORKOUTS.find(w => w.id === urlSearch.get("workout"))?.id ?? ALL_V2_WORKOUTS.find(w => workoutFootageLane(w.id) === "no-cast" && w.id === originalWorkoutForToday().id)?.id ?? "ready-no-cast-push"
   );
   const workout = useMemo(
     () => ALL_V2_WORKOUTS.find((w) => w.id === workoutId) ?? ALL_V2_WORKOUTS[0],
@@ -119,6 +122,20 @@ function V2Coach() {
   const [motionReadyKey, setMotionReadyKey] = useState("");
   const [activeMotionKey, setActiveMotionKey] = useState("");
   const [clearance, setClearance] = useState([false, false, false]);
+  const [legTrainingMode,setLegTrainingMode]=useState<LegTrainingMode>("light");
+  const [newGymItem,setNewGymItem]=useState("");
+  const updateGymItem=(id:string,status:GymEquipmentStatus)=>setState(s=>({...s,flexGymEquipment:{...s.flexGymEquipment,[id]:status}}));
+  const changeLegTrainingMode=(mode:LegTrainingMode)=>{
+    if(session.running||workoutFootageLane(session.workout.id)==="cast"||mode===legTrainingMode)return;
+    const original=workoutById(session.workout.id);
+    if(!original||original.exercises.map(e=>e.id).join("|")!==session.workout.exercises.map(e=>e.id).join("|"))return;
+    if(mode==="clinician-cleared"&&!window.confirm("Only choose this when your clinician has explicitly cleared your return to increased leg resistance. This is not a medical clearance. Previous heavy targets will not be reused."))return;
+    const weights={...session.targetWeights};
+    for(const e of original.exercises)if(e.limitedLegLoading)delete weights[e.id];
+    dispatch({type:"restore",session:{...session,workout:regularLoadPolicy(original,mode),running:false,targetWeights:weights}});
+    setLegTrainingMode(mode);setClearance([false,false,false]);
+    stopMarcusTrainer();stopMarcusCue();stopDetailedExerciseSpeech();stopRecordedCoachAudio("trainer-scene");
+  };
   const cleared = !session.workout.requiresClearance || clearance.every(Boolean);
   const chooseWorkout = (id: string) => {
     const next = workoutById(id);
@@ -133,7 +150,7 @@ function V2Coach() {
     let restored:V2Session|null=null;
     try {restored=restoreSavedSession(window.localStorage.getItem(V2_LOCAL_SAVE+":"+id),next,mountainDayKey());} catch { /* optional local history */ }
     setVisualStopped(false);
-    setWorkoutId(id); if(restored)dispatch({type:"restore",session:restored});else dispatch({type:"reset", workout:next}); setClearance([false,false,false]); setSetupOpen(Boolean(next.requiresClearance)); setLiveCue(null); setVoiceError(null);
+    setLegTrainingMode("light"); setWorkoutId(id); if(restored)dispatch({type:"restore",session:restored});else dispatch({type:"reset", workout:next}); setClearance([false,false,false]); setSetupOpen(Boolean(next.requiresClearance)); setLiveCue(null); setVoiceError(null);
     const address=new URL(window.location.href); address.searchParams.set("workout",id);
     window.history.replaceState(window.history.state,"",address.pathname+address.search+address.hash);
   };
@@ -160,6 +177,15 @@ function V2Coach() {
   const [lastCoachAnswer, setLastCoachAnswer] = useState<string | null>(null);
   const [flexQuestion, setFlexQuestion] = useState("");
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [audioTest, setAudioTest] = useState<"idle"|"playing"|"failed">("idle");
+  const testCoachAudio = async () => {
+    unlockRecordedCoachAudio();
+    setVoiceOn(true);
+    stopMarcusTrainer(); stopMarcusCue(); stopDetailedExerciseSpeech(); stopRecordedCoachAudio("trainer-scene"); stopRecordedCoachAudio("audio-test");
+    setVoiceError(null);
+    const started = await playRecordedCoachAudio("/media/marcus-trainer/voiceOn.mp3","audio-test");
+    setAudioTest(started?"playing":"failed");
+  };
   // Hide secondary settings without losing workout/session state or the exact approved media.
   // Initialize from the routed URL before paint, so direct RayNeo links never
   // flash the standard phone coach or depend on hydration/effect timing.
@@ -249,7 +275,8 @@ function V2Coach() {
       const globalRaw=window.localStorage.getItem(V2_LOCAL_SAVE);
       let savedId:string|undefined;
       try {savedId=JSON.parse(globalRaw??"null")?.workoutId;} catch { /* corrupt entry ignored */ }
-      const selected=requested??workoutById(savedId)??originalWorkoutForToday();
+      const saved=workoutById(savedId);
+      const selected=requested??(saved&&workoutFootageLane(saved.id)==="no-cast"?saved:undefined)??workoutById(originalWorkoutForToday().id)??workoutById("ready-no-cast-push")!;
       const raw=window.localStorage.getItem(V2_LOCAL_SAVE+":"+selected.id)??globalRaw;
       const restored=restoreSavedSession(raw,selected,mountainDayKey());
       setWorkoutId(selected.id);
@@ -297,6 +324,10 @@ function V2Coach() {
     setLiveCue(null);
   }, [session.exerciseIndex, session.workout.id]);
 
+  useEffect(() => {
+    setStrictWorkoutCommands(true);
+    return () => setStrictWorkoutCommands(false);
+  }, []);
   useEffect(() => () => {
     stopMarcusCue();
     stopListening();
@@ -307,7 +338,8 @@ function V2Coach() {
 
   const exercise = session.workout.exercises[session.exerciseIndex];
   const viewpoint = viewpointFor(session.mode);
-  const media = exerciseScene(exercise);
+  const lane = workoutFootageLane(session.workout.id);
+  const media = exerciseScene(exercise,lane);
   const resolvedScene = sceneForSession(session);
   const failedVideoUrls=useRef(new Set<string>());
   const mediaFailed = useCallback(() => {
@@ -321,8 +353,13 @@ function V2Coach() {
     }
     // No missing clip can advance the rep counter or substitute another outfit.
     // Skip an unplayable stage only in its existing program and remain paused.
+    if(screenshotWorkout(session.workout.id)) {
+      setVisualStopped(true);
+      setVoiceError("Original workout preserved. Matching video unavailable; paused without skipping or counting sets.");
+      return;
+    }
     const next=session.workout.exercises.findIndex((item,index)=>{
-      const media=exerciseScene(item);
+      const media=exerciseScene(item,workoutFootageLane(session.workout.id));
       return index>session.exerciseIndex && !!media?.url && !failedVideoUrls.current.has(media.url);
     });
     if(next>=0){
@@ -334,7 +371,7 @@ function V2Coach() {
       setVoiceError("This source video is unavailable. No blank video, wrong outfit or unrelated movement will be substituted.");
     }
   },[session]);
-  const preload = nextApprovedCoachMedia(session.workout.exercises, session.exerciseIndex);
+
   useEffect(() => {
     if (!hydrated) return;
     preloadFridayPremiumCue(exercise?.motionKey);
@@ -411,6 +448,8 @@ function V2Coach() {
     if (lastDirectedCue.current === eventKey) return;
     lastDirectedCue.current = eventKey;
     // A new movement must not inherit the previous movement's spoken cue.
+    stopRecordedCoachAudio("audio-test");
+    stopMarcusTrainer();
     stopMarcusCue();
     stopFridayPremiumCue();
     stopDetailedExerciseSpeech();
@@ -435,20 +474,21 @@ function V2Coach() {
     }
 
     if (message) {
+      if (session.phase==="work" && exercise.limitedLegLoading) message = "Light leg loading only. Stay within your permitted range and resistance. " + message;
       setLiveCue(message);
       if (voiceOn) {
         let cancelled = false;
         const controller = new AbortController();
         const announce = async () => {
-          const sceneVoice = sceneAudio(exercise);
-          const started = session.phase === "complete" && footageLaneFor(session.workout.id)!=="no-cast" && COOLDOWN_SCENE.audioUrl
+          const sceneVoice = sceneAudio(exercise,lane);
+          const started = session.phase === "complete" && workoutFootageLane(session.workout.id)!=="no-cast" && COOLDOWN_SCENE.audioUrl
             ? await playRecordedCoachAudio(COOLDOWN_SCENE.audioUrl, "trainer-scene")
             : session.phase === "work" && sceneVoice ? await playRecordedCoachAudio(sceneVoice, "trainer-scene")
-            : session.phase === "work" && exercise.motionKey.startsWith("cast-")
+            : session.phase === "work" && lane==="cast" && exercise.motionKey.startsWith("cast-")
               ? await speakCastCoach(exercise,controller.signal).catch(()=>false)
-            : session.phase === "work"
-            ? await playMarcusTrainer(exercise.motionKey)
-            : session.phase === "transition"
+            : session.phase === "work" && lane==="no-cast"
+            ? await playMarcusTrainer(exercise.motionKey, session.setIndex === 0 ? "full" : session.setIndex % 2 === 1 ? "movement" : "breathing")
+            : session.phase === "transition" && lane==="no-cast"
               ? await playMarcusTrainer(exercise.motionKey, "name")
               : await speakDetailedExerciseWhenReady(message);
           if (cancelled) return;
@@ -458,6 +498,7 @@ function V2Coach() {
         return () => {
           cancelled = true;
           controller.abort();
+          stopMarcusTrainer();
           stopFridayPremiumCue();
           stopDetailedExerciseSpeech();
     stopRecordedCoachAudio("trainer-scene");
@@ -473,7 +514,7 @@ function V2Coach() {
 
   // Brief reminders during the set; never infer unseen reps or form.
   useEffect(() => {
-    if (!session.running || !exercise || !["work", "rest"].includes(session.phase) || media?.embeddedAudio || exercise.sceneId) return;
+    if (!session.running || !exercise || !["work", "rest", "transition"].includes(session.phase)) return;
     const key = `${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase}`;
     if (coachingClock.current.key !== key) {
       coachingClock.current = { key, start: session.elapsedSeconds, last: "" };
@@ -482,7 +523,7 @@ function V2Coach() {
     const elapsed = session.elapsedSeconds - coachingClock.current.start;
     let checkpoint = "";
     let message = "";
-    if (session.phase === "rest" && session.phaseSecondsLeft === 5) {
+    if ((session.phase === "rest" || session.phase === "transition") && session.phaseSecondsLeft === 5) {
       checkpoint = "ready";
       message = `Five seconds. Get ready for ${exercise.name}, set ${session.setIndex + 1}.`;
     } else if (session.phase === "rest" && elapsed >= 25 && elapsed % 30 === 25 && (session.phaseSecondsLeft ?? 0) > 20) {
@@ -503,7 +544,8 @@ function V2Coach() {
     setLiveCue(message);
     if (voiceOn) {
       if (checkpoint.startsWith("form:")) {
-        void playMarcusTrainer(exercise.motionKey, Math.floor(elapsed / 30) % 2 === 0 ? "movement" : "breathing");
+        if (lane === "no-cast") void playMarcusTrainer(exercise.motionKey, Math.floor(elapsed / 30) % 2 === 0 ? "movement" : "breathing");
+        else if (sceneAudio(exercise,lane)) void playRecordedCoachAudio(sceneAudio(exercise,lane)!, "trainer-scene");
       } else speakDetailedExercise(message);
     }
   }, [session.elapsedSeconds, session.running, session.phaseSecondsLeft, session.phase, session.setIndex, session.exerciseIndex, session.workout.id, exercise, voiceOn]);
@@ -542,7 +584,7 @@ function V2Coach() {
               setIndex: session.setIndex, reps: observed.reps,
             });
           }
-          dispatch({ type: "complete-set" });
+          dispatch({ type: "complete-set", expectedExerciseIndex: session.exerciseIndex, expectedSetIndex: session.setIndex });
           setLiveCue("Set complete. Keep moving with the coach.");
           return;
         }
@@ -554,7 +596,7 @@ function V2Coach() {
             setLiveCue("You are already between sets. The workout will continue automatically.");
             return;
           }
-          dispatch({ type: "complete-set" });
+          dispatch({ type: "complete-set", expectedExerciseIndex: session.exerciseIndex, expectedSetIndex: session.setIndex });
           return;
         case "previous":
           dispatch({
@@ -562,9 +604,18 @@ function V2Coach() {
             exerciseIndex: Math.max(0, session.exerciseIndex - 1),
           });
           return;
-        case "repeat":
-          dispatch({ type: "select-exercise", exerciseIndex: session.exerciseIndex });
+        case "repeat": {
+          const exactAudio = sceneAudio(exercise,lane);
+          stopRecordedCoachAudio("trainer-scene");
+          stopMarcusCue(); stopMarcusTrainer(); stopFridayPremiumCue(); stopDetailedExerciseSpeech();
+          interruptLiveFlex();
+          setLiveCue(exercise?.cues.join(". ") ?? "Select an exercise first.");
+          if (voiceOn && exercise) {
+            if (exactAudio) void playRecordedCoachAudio(exactAudio, "trainer-scene");
+            else if (lane==="no-cast" && !exercise.sceneId && !exercise.motionKey.startsWith("cast-")) void playMarcusTrainer(exercise.motionKey);
+          }
           return;
+        }
         case "showDemo":
           dispatch({ type: "set-mode", mode: "coach" });
           return;
@@ -674,6 +725,8 @@ function V2Coach() {
         reps: currentResult?.reps ? String(currentResult.reps) : undefined,
         next: next?.name,
         dialogue: dialogueBefore,
+        cues: exercise?.cues,
+        restRemainingSeconds: session.phase === "rest" ? session.phaseSecondsLeft ?? undefined : undefined,
         camera: {
           active: Boolean((metrics && metrics.confidence >= 0.55) || boxerReliable),
           confidence: boxerReliable ? boxer!.confidence : metrics?.confidence,
@@ -688,14 +741,24 @@ function V2Coach() {
       setLastCoachAnswer(null);
       setFlexThinking(true);
       setLiveCue(`${FLEX_NAME} is thinking…`);
-      void askLiveCoach(phrase, context)
+      // Home, nutrition and live training use the same existing local facts.
+      const sharedReply = answerFlexLocal(phrase, appState);
+      const fromShared = sharedReply.category === "safety" ||
+        /\b(daily plan|meal plan|meals per day|meal budget|what.*(?:train|workout).*today|today's workout|eat|food|nutrition|meal|protein|macros?|calories|hydration|water)\b/i.test(phrase);
+      const response = fromShared && sharedReply.category !== "help"
+        ? Promise.resolve(sharedReply.text) : askLiveCoach(phrase, context);
+      if (sharedReply.category === "safety") {
+        dispatch({type:"pause"});
+        setVisualStopped(true);
+      }
+      void response
         .then(async (reply) => {
           const observed = boxerReliable && boxer
             ? boxer.lastCorrection ||
               ("The camera recorded " + boxer.leadPunches + " completed lead-hand cycles and " +
               boxer.rearPunches + " rear-hand cycles. I cannot verify impact or hidden foot pivot.")
             : null;
-          const line = reply || observed ||
+          const line = reply || (/\b(form|camera|technique)\b/i.test(phrase) ? observed : null) ||
             "The conversation service did not answer. Try asking again; workout commands and recorded instructions still work.";
           coachDialogue.current = [
             ...coachDialogue.current,
@@ -724,7 +787,7 @@ function V2Coach() {
     };
   }, [
     session.exerciseIndex, session.workout, session.phase,
-    session.setIndex, cleared, exercise?.id, exercise?.motionKey,
+    session.setIndex, session.phaseSecondsLeft, appState, cleared, exercise?.id, exercise?.motionKey,
     exercise?.name, exercise?.sets, exercise?.reps, targetWeight, voiceOn,
   ]);
 
@@ -759,7 +822,9 @@ function V2Coach() {
   };
 
   const toggleWorkout = () => {
+    stopRecordedCoachAudio("audio-test");
     if (session.running) {
+      stopMarcusTrainer();
       stopMarcusCue();
       stopFridayPremiumCue();
       stopDetailedExerciseSpeech();
@@ -802,7 +867,7 @@ function V2Coach() {
   const exerciseProgress = session.phase === "complete"
     ? 100 : Math.round(100 * session.exerciseIndex / Math.max(totalExercises, 1));
   const nextExerciseName = session.workout.exercises[session.exerciseIndex + 1]?.name;
-  const noCastLane = footageLaneFor(session.workout.id) === "no-cast";
+  const noCastLane = workoutFootageLane(session.workout.id) === "no-cast";
   const stageTitle = session.phase === "complete" ? (noCastLane ? "Workout complete" : "Cooldown breathing")
     : session.phase === "rest" || session.phase === "transition" ? "Rest · breathe" : exercise?.name ?? "";
   const showCoach = true;
@@ -816,7 +881,7 @@ function V2Coach() {
   const videoPlaying = !visualStopped &&
     (resolvedScene.playing || (session.phase === "ready" && Boolean(stageMedia)));
   const videoRate = 1;
-  const realTimeRigReady = session.phase === "work" && hasApprovedRealTimeCoach(exercise?.motionKey);
+  const realTimeRigReady = noCastLane && !exercise?.sceneId && session.phase === "work" && hasApprovedRealTimeCoach(exercise?.motionKey);
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
     speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking,
@@ -828,17 +893,21 @@ function V2Coach() {
     <section data-testid="unified-workout-selectors" className="my-3 grid grid-cols-2 gap-2 rounded-2xl bg-[#111820] p-3">
       <label className="col-span-2 text-xs font-semibold text-white/60">Workout
         <select aria-label="Workout" value={session.workout.id} onChange={e=>chooseWorkout(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-white/15 bg-[#080b0f] px-3 text-sm text-white">
-          <optgroup label="VIDEO READY · CAST AND NO CAST">
-            {ALL_V2_WORKOUTS.filter(w=>!!footageLaneFor(w.id)).map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
+          <optgroup label="YOUR FIVE IMPORTED ROUTINES · NO CAST">
+            {SCREENSHOT_WORKOUTS.map(w=><option key={w.id} value={w.id}>{w.title} · {screenshotMediaReady(w)}/{w.exercises.length} video-ready</option>)}
           </optgroup>
-          <optgroup label="OTHER PLANS · MISSING FOOTAGE REMOVED">
-            {ALL_V2_WORKOUTS.filter(w=>!footageLaneFor(w.id)).map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
+          <optgroup label="REGULAR WORKOUTS · NO CAST">
+            {ALL_V2_WORKOUTS.filter(w=>workoutFootageLane(w.id)==="no-cast"&&!screenshotWorkout(w.id)).map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
+          </optgroup>
+          <optgroup label="CAST RECOVERY · SEPARATE WORKOUTS">
+            {ALL_V2_WORKOUTS.filter(w=>workoutFootageLane(w.id)==="cast").map(w=><option key={w.id} value={w.id}>{w.title}</option>)}
           </optgroup>
         </select>
       </label>
+      {screenshotWorkout(session.workout.id) && <p className="col-span-2 text-xs text-amber-100" data-testid="screenshot-workout-status">{screenshotMediaReady(session.workout)} of {session.workout.exercises.length} matching videos available. All {session.workout.exercises.reduce((n,e)=>n+e.sets,0)} prescribed sets preserved. Reps and weights were not in the screenshots; confirm before exercising. Missing videos are blocked, not silently skipped.</p>}
       <label className="min-w-0 text-xs font-semibold text-white/60">Exercise
         <select aria-label="Exercise" value={session.exerciseIndex} onChange={e=>{stopRecordedCoachAudio("trainer-scene");dispatch({type:"select-exercise",exerciseIndex:Number(e.target.value)});}} className="mt-1 min-h-11 w-full rounded-xl border border-white/15 bg-[#080b0f] px-2 text-sm text-white">
-          {session.workout.exercises.map((e,i)=><option key={e.id} value={i}>{i+1}. {e.name}</option>)}
+          {session.workout.exercises.map((e,i)=><option key={e.id} value={i}>{i+1}. {e.name}{screenshotWorkout(session.workout.id)&&!exerciseScene(e,"no-cast")?" · video pending":""}</option>)}
         </select>
       </label>
       <label className="min-w-0 text-xs font-semibold text-white/60">Mode
@@ -846,16 +915,27 @@ function V2Coach() {
           <option value="coach">Coach</option><option value="hologram">Hologram</option><option value="glasses">Glasses · RayNeo</option>
         </select>
       </label>
-      {footageLaneFor(session.workout.id) && <p data-testid="footage-lane-warning" className="col-span-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-2 text-xs text-white/90">
-        {footageLaneFor(session.workout.id)==="cast"
+      {workoutFootageLane(session.workout.id) && <p data-testid="footage-lane-warning" className="col-span-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-2 text-xs text-white/90">
+        {workoutFootageLane(session.workout.id)==="cast"
           ? "CAST ONLY · Seated moving footage with supported LEFT WHITE CAST. No standing footage."
           : "NO CAST ONLY · Original no-cast coach footage. Not for non-weight-bearing recovery."}
         {" "}Source voices muted. Approved English Marcus only.
       </p>}
+      {workoutFootageLane(session.workout.id)==="no-cast" && <label className="col-span-2 text-xs font-semibold text-white/75">Leg resistance plan (current session only)
+        <select data-testid="leg-resistance-plan" aria-label="Leg resistance plan" disabled={session.running} value={legTrainingMode} onChange={e=>changeLegTrainingMode(e.target.value as LegTrainingMode)} className="mt-1 min-h-11 w-full rounded-xl border border-white/15 bg-[#080b0f] px-2 text-sm text-white"><option value="light">Light resistance · current restrictions</option><option value="clinician-cleared">Gradual return · clinician cleared</option></select>
+        <span className="mt-1 block text-white/60">Light mode is the default for every new or resumed workout. Never raise leg resistance before clearance.</span>
+      </label>}
+      <details className="col-span-2 rounded-xl border border-white/15 p-3" data-testid="gym-equipment-profile">
+        <summary className="cursor-pointer text-xs font-bold text-cyan-100">My gym · equipment inventory</summary>
+        <p className="my-2 text-xs text-white/65">Confirm what is available now. The entire workout library stays intact; missing or unconfirmed equipment is flagged, never substituted.</p>
+        {[...GYM_EQUIPMENT.map(e=>({id:e.id as string,label:e.label as string})),...Object.keys(appState.flexGymEquipment??{}).filter(k=>k.startsWith("custom:")).map(k=>({id:k,label:k.slice(7)}))].map(item=><label key={item.id} className="my-2 flex items-center justify-between gap-2 text-xs"><span>{item.label}</span><select aria-label={item.label} value={equipmentStatus(appState.flexGymEquipment,item.id)} onChange={e=>updateGymItem(item.id,e.target.value as GymEquipmentStatus)} className="min-h-10 rounded border border-white/20 bg-[#080b0f] px-2 text-white"><option value="unconfirmed">Confirm</option><option value="available">Available</option><option value="unavailable">Unavailable</option></select></label>)}
+        <div className="mt-3 flex gap-2"><input aria-label="Add gym equipment" value={newGymItem} maxLength={70} onChange={e=>setNewGymItem(e.target.value)} placeholder="New equipment" className="min-w-0 flex-1 rounded border border-white/20 bg-[#080b0f] px-2 text-sm"/><button type="button" disabled={!newGymItem.trim()} onClick={()=>{const name=newGymItem.trim();if(name){updateGymItem("custom:"+name,"unconfirmed");setNewGymItem("");}}} className="rounded border border-cyan-300/40 px-3 py-2 text-xs">Add</button></div>
+        {equipmentNeeds(exercise,appState.flexGymEquipment).filter(e=>e.status!=="available").map((e,i)=><p key={i} className="mt-1 text-xs text-amber-100">{e.label}: {e.status==="unavailable"?"unavailable":"not confirmed"} · check before exercise.</p>)}
+      </details>
       {session.workout.requiresClearance && <details className="col-span-2 rounded-xl bg-black/30 p-3" open={!cleared}>
-        <summary className="cursor-pointer text-xs font-bold text-cyan-100">{footageLaneFor(session.workout.id)==="no-cast"?"Non-cast workout clearance":"Seated setup"} {cleared?"confirmed":"· confirm before starting"}</summary>
-        {(footageLaneFor(session.workout.id)==="no-cast"
-          ? ["My clinician cleared standing and full weight-bearing exercise; my left leg is no longer under non-weight-bearing restrictions.","These no-cast videos match my current abilities and my knee and shoulder restrictions.","I have clearance for this intensity and will stop for pain or swelling."]
+        <summary className="cursor-pointer text-xs font-bold text-cyan-100">{workoutFootageLane(session.workout.id)==="no-cast"?"Non-cast workout clearance":"Seated setup"} {cleared?"confirmed":"· confirm before starting"}</summary>
+        {(workoutFootageLane(session.workout.id)==="no-cast"
+          ? ["My clinician permits the movements and weight-bearing required by this workout; I will stay within my current restrictions.","These no-cast videos match my current abilities and my knee and shoulder restrictions.",legTrainingMode==="light"?"I will use only permitted light resistance for direct leg work, avoid heavy loading, and stop for pain or swelling.":"My clinician has cleared gradual leg-resistance progression; I will begin conservatively, stay within prescribed limits, and stop for symptoms."]
           : ["My clinician has cleared these seated movements and resistance.","I will keep my left leg supported and follow my actual weight-bearing restrictions.","My clinician cleared this duration and effort; I will stop for new pain, swelling or cast pressure."]).map((text,i)=><label key={text} className="mt-3 flex items-start gap-2 text-xs leading-relaxed"><input type="checkbox" aria-label={text} checked={clearance[i]} onChange={e=>setClearance(old=>old.map((v,j)=>j===i?e.target.checked:v))} className="mt-0.5 size-5 shrink-0"/>{text}</label>)}
       </details>}
     </section>
@@ -1016,7 +1096,7 @@ function V2Coach() {
                     This movement cannot start or count while the demo is missing.
                   </p>
                   {session.workout.exercises.some((candidate, index) =>
-                    index !== session.exerciseIndex && Boolean(exerciseScene(candidate))) && (
+                    index !== session.exerciseIndex && Boolean(exerciseScene(candidate,lane))) && (
                     <label className="mt-4 block text-left text-xs font-bold text-cyan-100">
                       Choose an exercise with an approved moving demonstration
                       <select
@@ -1024,7 +1104,7 @@ function V2Coach() {
                         defaultValue=""
                         onChange={(event) => {
                           const index = Number(event.currentTarget.value);
-                          if (Number.isInteger(index) && exerciseScene(session.workout.exercises[index])) {
+                          if (Number.isInteger(index) && exerciseScene(session.workout.exercises[index],lane)) {
                             stopRecordedCoachAudio("trainer-scene");
                             dispatch({ type: "select-exercise", exerciseIndex: index });
                           }
@@ -1033,7 +1113,7 @@ function V2Coach() {
                       >
                         <option value="" disabled>Choose a moving exercise</option>
                         {session.workout.exercises.map((candidate, index) =>
-                          index !== session.exerciseIndex && exerciseScene(candidate) ?
+                          index !== session.exerciseIndex && exerciseScene(candidate,lane) ?
                             <option key={candidate.id} value={index}>{candidate.name}</option> : null)}
                       </select>
                     </label>
@@ -1147,6 +1227,9 @@ function V2Coach() {
                   <div className="h-full rounded-full bg-cyan-300 transition-[width]"
                     style={{ width: `${exerciseProgress}%` }} />
                 </div>
+                {exercise?.limitedLegLoading && <p role="status" className="mt-2 text-xs font-bold text-amber-100" data-testid="light-leg-warning">Light leg work only · no automatic load increases · use only permitted resistance.</p>}
+                {projectionFocus && !cleared && <button type="button" onClick={()=>setProjectionSettingsOpen(true)} className="mt-2 min-h-10 w-full rounded-lg border border-amber-300/40 text-xs font-bold text-amber-100">Review workout clearance to enable Start</button>}
+                {projectionFocus && voiceError && <p role="alert" className="mt-2 text-xs text-amber-200">{voiceError}</p>}
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   <button type="button" onClick={toggleWorkout}
                     disabled={session.phase === "complete" || !cleared || ((session.phase === "ready" || session.phase === "work") && !stageMedia && !realTimeRigReady)}
@@ -1156,7 +1239,7 @@ function V2Coach() {
                     <span>{session.running ? "Pause" : session.elapsedSeconds > 0 ? "Resume" : "Start"}</span>
                   </button>
                   <button type="button"
-                    onClick={() => dispatch({ type: "complete-set" })}
+                    onClick={() => dispatch({ type: "complete-set", expectedExerciseIndex: session.exerciseIndex, expectedSetIndex: session.setIndex })}
                     disabled={session.phase !== "work" || !session.running || !cleared}
                     className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl bg-cyan-300 px-1 py-2 text-sm font-extrabold text-black disabled:opacity-40"
                     aria-label="Complete set and advance">
@@ -1206,6 +1289,10 @@ function V2Coach() {
               </div>
             )}
             {projectionFocus && selectorPanel}
+            {glassesMode && <section className="rounded-2xl border border-cyan-300/25 bg-black/40 p-3">
+              <button type="button" data-testid="marcus-glasses-audio-test" disabled={session.running} onClick={()=>void testCoachAudio()} className="min-h-12 w-full rounded-xl border border-cyan-300/40 px-3 text-sm font-bold text-cyan-100 disabled:opacity-40">Test Marcus audio</button>
+              <p role="status" className="mt-2 text-xs text-white/80">{audioTest==="playing"?"Marcus recording started. Confirm you hear it through the glasses.":audioTest==="failed"?"Audio could not start. Try again with the glasses connected.":"Test while paused or before starting. No workout progress is recorded."}</p>
+            </section>}
             {!projectionFocus && (
               <section data-testid="m3-secondary-workout-actions"
                 className="rounded-2xl border border-white/10 bg-white/[.035] p-3">
@@ -1438,16 +1525,16 @@ function V2Coach() {
 
             <section className="rounded-3xl border border-white/10 bg-white/[.035] p-4">
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
-              {session.workout.exercises.some((item) => !exerciseScene(item)) && (
+              {session.workout.exercises.some((item) => !exerciseScene(item,lane)) && (
                 <p role="status" className="mt-2 text-xs text-amber-200">
                   Moving demos still missing: {session.workout.exercises
-                    .filter((item) => !exerciseScene(item))
+                    .filter((item) => !exerciseScene(item,lane))
                     .map((item) => item.name).join(", ")}. These exercises remain in your workout.
                 </p>
               )}
               <div className="mt-3 space-y-1">
                 {session.workout.exercises.map((item, index) => {
-                  const approved = Boolean(exerciseScene(item));
+                  const approved = Boolean(exerciseScene(item,lane));
                   const recovered = false;
                   const selected = index === session.exerciseIndex;
                   return (

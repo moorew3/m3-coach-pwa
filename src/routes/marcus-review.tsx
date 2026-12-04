@@ -4,8 +4,8 @@
  * Generated hosted URLs can expire. Preserve original model in fal asset library.
  */
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Suspense, Component, useEffect, useState, type ReactNode } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Suspense, Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -66,7 +66,17 @@ class ModelErrorBoundary extends Component<
   }
 }
 
-function ReviewCharacter({ candidate, onReady }: { candidate: Candidate; onReady: () => void }) {
+type DiagnosticMotion = {exerciseId:string;lane:"cast"|"no-cast";clip:THREE.AnimationClip};
+function readDiagnosticMotion(text:string):DiagnosticMotion {
+  const m=JSON.parse(text);
+  if(m.schema!=="m3-flex-retarget-v1"||m.releaseStatus!=="review-only"||m.identityApproved!==false||m.rigApproved!==false||!["cast","no-cast"].includes(m.lane)||typeof m.exerciseId!=="string")throw Error("Not a review-only motion export");
+  const names=new Set(["LeftArm.quaternion","LeftForeArm.quaternion","RightArm.quaternion","RightForeArm.quaternion"]);
+  if(!Array.isArray(m.clip?.tracks)||m.clip.tracks.length!==4||new Set(m.clip.tracks.map((t:{name:string})=>t.name)).size!==4||m.clip.tracks.some((t:{name:string;type:string;times:number[];values:number[]})=>!names.has(t.name)||t.type!=="quaternion"||!Array.isArray(t.times)||t.times.length<2||t.times.length>2000||t.times.some((v,i)=>!Number.isFinite(v)||v<0||(i>0&&v<=t.times[i-1]))||!Array.isArray(t.values)||t.values.length!==t.times.length*4||t.values.some(v=>!Number.isFinite(v))))throw Error("Unexpected motion track structure");
+  const clip=THREE.AnimationClip.parse(m.clip);
+  if(!Number.isFinite(clip.duration)||clip.duration<=0||clip.duration>120)throw Error("Invalid duration");
+  return {exerciseId:m.exerciseId.slice(0,100),lane:m.lane,clip};
+}
+function ReviewCharacter({ candidate, onReady, motion, onMeshMotion }: { candidate: Candidate; onReady: () => void; motion: DiagnosticMotion|null; onMeshMotion:()=>void }) {
   const { scene } = useGLTF(candidate.glb);
   // Rig providers can wrap meter-scale vertices in an armature scaled by 0.01.
   // On this inspection-only screen render the authentic textured mesh in bind pose
@@ -80,20 +90,36 @@ function ReviewCharacter({ candidate, onReady }: { candidate: Candidate; onReady
         originalSkin = skin;
       }
     });
-    if (originalSkin && candidate.rigged) {
+    if (originalSkin && candidate.rigged && !motion) {
       const reviewMesh = new THREE.Mesh(originalSkin.geometry, originalSkin.material);
       reviewMesh.name = "Marcus original geometry — inspection pose";
       reviewMesh.frustumCulled = false;
       return reviewMesh;
     }
     return cloneSkeleton(scene);
-  }, [scene, candidate.rigged]);
+  }, [scene, candidate.rigged, motion]);
   const bounds = new THREE.Box3().setFromObject(clone);
   const size = bounds.getSize(new THREE.Vector3());
   const center = bounds.getCenter(new THREE.Vector3());
   const height = size.y > 0 ? size.y : 1;
   const scale = 2.8 / height;
   const { camera } = useThree();
+  const playback=useRef<THREE.AnimationMixer|null>(null);
+  const meshSamples=useRef<{skin:THREE.SkinnedMesh; indices:number[]; baseline:THREE.Vector3[]; reported:boolean}|null>(null);
+  useEffect(()=>{
+    meshSamples.current=null;
+    if(!motion)return;
+    let skin:THREE.SkinnedMesh|undefined;
+    clone.traverse(o=>{if(!skin&&(o as THREE.SkinnedMesh).isSkinnedMesh)skin=o as THREE.SkinnedMesh;});
+    if(!skin)throw Error("Motion requires an actual skinned mesh");
+    for(const track of motion.clip.tracks){if(!clone.getObjectByName(track.name.split(".")[0]))throw Error("Motion does not match this skeleton");}
+    const mixer=new THREE.AnimationMixer(clone);playback.current=mixer;mixer.clipAction(motion.clip).play();mixer.setTime(0);clone.updateMatrixWorld(true);
+    const count=skin.geometry.getAttribute("position").count;
+    const indices=Array.from({length:Math.min(512,count)},(_,i)=>Math.floor(i*count/Math.min(512,count)));
+    meshSamples.current={skin,indices,baseline:indices.map(i=>skin!.getVertexPosition(i,new THREE.Vector3())),reported:false};
+    return()=>{mixer.stopAllAction();mixer.uncacheRoot(clone);playback.current=null;meshSamples.current=null;};
+  },[clone,motion]);
+  useFrame((_state,delta)=>{if(!playback.current)return;playback.current.update(Math.min(delta,.1));clone.updateMatrixWorld(true);const sample=meshSamples.current;if(sample&&!sample.reported&&sample.indices.some((i,j)=>sample.skin.getVertexPosition(i,new THREE.Vector3()).distanceTo(sample.baseline[j])>1e-4)){sample.reported=true;onMeshMotion();}});
   useEffect(() => { camera.lookAt(0, 0.98, 0); onReady(); }, [camera, onReady]);
   return (
     <group position={[-center.x * scale, -bounds.min.y * scale, -center.z * scale]} scale={scale}>
@@ -106,6 +132,9 @@ function MarcusReview() {
   const [selected, setSelected] = useState<string>("approved-photo-detail");
   const [modelLoaded, setModelLoaded] = useState(false);
   const [showRejected, setShowRejected] = useState(false);
+  const [motion,setMotion]=useState<DiagnosticMotion|null>(null);
+  const [motionError,setMotionError]=useState("");
+  const [meshMoved,setMeshMoved]=useState(false);
   const candidate = CANDIDATES.find((m) => m.id === selected) ?? CANDIDATES[0];
 
   return (
@@ -164,7 +193,7 @@ function MarcusReview() {
                 <directionalLight position={[3, 7, 6]} intensity={2.4} />
                 <directionalLight position={[-3, 3, -5]} intensity={1.1} />
                 <Suspense fallback={null}>
-                  <ReviewCharacter key={candidate.id} candidate={candidate} onReady={() => setModelLoaded(true)} />
+                  <ReviewCharacter key={candidate.id+(motion?.exerciseId??"")} candidate={candidate} motion={motion} onReady={() => setModelLoaded(true)} onMeshMotion={()=>setMeshMoved(true)} />
                 </Suspense>
                 <OrbitControls target={[0, 0.98, 0]} enablePan={false}
                   minDistance={2.5} maxDistance={9} />
@@ -174,6 +203,17 @@ function MarcusReview() {
           </ModelErrorBoundary>
         </section>
 
+        {candidate.id==="approved-photo-detail" && <section className="mt-3 rounded-xl border border-amber-300/30 p-3 text-xs">
+          <p className="font-bold text-amber-100">Technical animation playback only</p>
+          <p>Import a captured animation export to test the skinned mesh. This does not approve the rejected likeness or equipment contact.</p>
+          <input data-testid="marcus-motion-import" aria-label="Import review-only animation" type="file" accept=".json,application/json" className="mt-2 w-full" onChange={async e=>{
+            const f=e.target.files?.[0];if(!f)return;setMotion(null);setMeshMoved(false);setMotionError("");
+            try{if(f.size>4*1024*1024)throw Error("Animation exceeds file limit");setMotion(readDiagnosticMotion(await f.text()));}catch(err){setMotionError(String(err instanceof Error?err.message:err));}
+          }}/>
+          {motion&&<p data-testid="marcus-motion-status" role="status" className="mt-2">{motion.exerciseId} · {motion.lane} · {meshMoved?"Skinned mesh movement detected":"Checking skinned mesh movement"} · review only</p>}
+          {motionError&&<p role="alert">{motionError}</p>}
+          {motion&&<button type="button" className="mt-2 rounded border px-3 py-2" onClick={()=>{setMotion(null);setMeshMoved(false);}}>Stop diagnostic animation</button>}
+        </section>}
         <div className="mt-2 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p data-testid="marcus-selected-version" className="text-sm font-semibold text-cyan-200">{candidate.label}</p>
@@ -198,7 +238,7 @@ function MarcusReview() {
             <div>
               <label htmlFor="marcus-candidate-select" className="mb-1.5 block text-xs font-semibold text-white/80">Compare a different real 3D file</label>
               <select id="marcus-candidate-select" data-testid="marcus-model-select"
-                value={selected} onChange={(event) => { setSelected(event.target.value); setModelLoaded(false); }}
+                value={selected} onChange={(event) => { setSelected(event.target.value); setModelLoaded(false); setMotion(null);setMeshMoved(false);setMotionError(""); }}
                 className="min-h-12 w-full rounded-lg border border-white/30 bg-[#151d27] px-3 text-sm text-white">
                 {CANDIDATES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>

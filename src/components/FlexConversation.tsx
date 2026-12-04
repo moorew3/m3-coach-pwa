@@ -11,6 +11,9 @@ import { Mic, MicOff, Send, Volume2, Square, MessageCircle, Cpu, X } from "lucid
 import { answerFlexLocal } from "@/lib/flex-local-advice";
 import { everydayFallback } from "@/lib/flex-everyday-chat";
 import { nutritionCoachSnapshot } from "@/lib/nutrition-coach";
+import { dailyPlan } from "@/lib/flex-daily-plan";
+import { flexMealPlan } from "@/lib/flex-meal-plan";
+import { READY_VIDEO_WORKOUTS } from "@/v2/ready-workout-programs";
 import { useApp, type AppState } from "@/lib/store";
 import { stopFlexSpeech } from "@/lib/flex-answer-audio";
 import { stopApprovedMarcus, playApprovedMarcusTest } from "@/lib/flex-marcus-audio";
@@ -27,7 +30,12 @@ const MAX_TURNS = 16;
 
 function factsOf(s: AppState) {
   const today = nutritionCoachSnapshot(s).today;
+  const date=new Date().toISOString().slice(0,10);
+  const plan=dailyPlan(s,date,READY_VIDEO_WORKOUTS);
+  const meals=flexMealPlan(s,date);
   return {
+    dailyCoachingPlan: plan.headline + ". " + plan.detail,
+    mealBudgetCount: meals.prefs.meals,
     dailyProteinLoggedG: Math.round(today.protein),
     dailyProteinTargetG: today.proteinTarget,
     dailyCaloriesLogged: Math.round(today.calories),
@@ -283,7 +291,7 @@ export function FlexConversation() {
     const local = answerFlexLocal(question, state);
     let answer = local.text;
     let kind: Turn["kind"] = local.category === "help" ? "help" : "record";
-    const shouldUseRecorded = local.category === "safety" || (!isFollowup && local.category !== "help" && (preciseQuestion(q) || /\b(what (should|can) i eat|meal ideas|what(?:'s| is) (my |today(?:'s)? )?workout|what is my training|food preferences)\b/i.test(q)));
+    const shouldUseRecorded = local.category === "safety" || /\b(daily plan|meal plan|meals per day|meal budget|what.*(?:train|workout).*today|today\x27s workout)\b/i.test(q) || (!isFollowup && local.category !== "help" && (preciseQuestion(q) || /\b(what (should|can) i eat|meal ideas|what(?:'s| is) (my |today(?:'s)? )?workout|what is my training|food preferences)\b/i.test(q)));
     try {
       if (modelStatus === "ready" && !shouldUseRecorded) {
         // Open-ended and ordinary dialogue uses the same conversation history.

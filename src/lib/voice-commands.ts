@@ -11,6 +11,10 @@
  */
 import { isCoachSpeaking, stopSpeech } from "@/lib/coach-voice";
 import { FLEX_NAME } from "@/lib/coach-persona";
+import { flexVoiceIntent } from "./flex-voice-intent";
+import { recordedCoachSpeechActive } from "@/v2/recorded-coach-player";
+import { coachReplySpeechActive } from "@/v2/coach-reply-speech";
+import { liveFlexSpeaking } from "@/v2/live-flex-bridge";
 
 export type VoiceCommand =
   | "start"
@@ -214,6 +218,8 @@ let handler: ((cmd: VoiceCommand, phrase: string) => void) | null = null;
 let conversationHandler: ((phrase: string) => void) | null = null;
 let conversationAcceptAny = false;
 let wanted = false;
+let strictWorkoutCommands = false;
+export function setStrictWorkoutCommands(enabled: boolean) { strictWorkoutCommands = enabled; }
 
 export function setCommandHandler(fn: ((cmd: VoiceCommand, phrase: string) => void) | null) {
   handler = fn;
@@ -264,16 +270,26 @@ export function startListening() {
   r.continuous = true;
   r.interimResults = false;
   r.onresult = (e) => {
+    if (rec !== r || !wanted) return;
     for (let n = e.resultIndex; n < e.results.length; n++) {
       const res = e.results[n];
       if (!res.isFinal) continue;
       const phrase = res[0].transcript.trim();
       // Ignore Flex's own speaker output, but allow a deliberate name-addressed
       // interruption ("Hey Flex..." / "Flex...") to take the floor.
-      if (isCoachSpeaking()) {
-        const directedToFlex = phrase.toLowerCase().includes(FLEX_NAME.toLowerCase());
+      if (isCoachSpeaking() || recordedCoachSpeechActive() || coachReplySpeechActive() || liveFlexSpeaking()) {
+        const directedToFlex = /^(?:(?:hey|okay|ok)\s+)?flex\b/i.test(phrase);
         if (!directedToFlex) continue;
         stopSpeech();
+      }
+      if (strictWorkoutCommands) {
+        const intent = flexVoiceIntent(phrase);
+        if (intent.kind === "ignore") continue;
+        const cmd = intent.kind === "command" ? matchCommand(intent.text) : null;
+        set({ heard: phrase, lastCommand: cmd, error: null });
+        if (cmd && handler) handler(cmd, intent.text.toLowerCase());
+        else if (conversationHandler) conversationHandler(intent.text);
+        continue;
       }
       const cmd = matchCommand(phrase);
       set({ heard: phrase, lastCommand: cmd, error: null });
@@ -283,6 +299,7 @@ export function startListening() {
     }
   };
   r.onerror = (e) => {
+    if (rec !== r) return;
     const err = e?.error ?? "unknown";
     if (err === "not-allowed" || err === "service-not-allowed") {
       wanted = false;
@@ -292,6 +309,7 @@ export function startListening() {
     }
   };
   r.onend = () => {
+    if (rec !== r) return;
     // Recognition stops itself constantly on Android — restart while wanted.
     if (wanted) {
       try {
