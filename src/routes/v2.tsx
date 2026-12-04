@@ -49,6 +49,9 @@ import { createV2Session, v2SessionReducer } from "@/v2/session";
 import type { V2Mode, V2Session } from "@/v2/types";
 
 export const Route = createFileRoute("/v2")({
+  // This interactive coach depends on browser media and device capabilities.
+  // Mount only on the client so SSR cannot emit a mismatched training interface.
+  ssr: false,
   head: () => ({
     meta: [
       { title: "M3 Coach V2 — Interactive Training" },
