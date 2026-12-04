@@ -11,14 +11,15 @@ import { askLiveCoach } from "@/lib/coach-talk";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { useCoachSpeaking } from "@/lib/coach-voice";
 import { metricsSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
-import { patternFor } from "@/lib/vision/patterns";
+import { v2PatternFor } from "@/lib/vision/patterns";
 import {
   repsIn, setCommandHandler, setConversationHandler, startListening,
-  stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn,
+  stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn, setStrictFlexCommands,
 } from "@/lib/voice-commands";
 import { V2_VIEWPOINTS, V2_WORKOUTS, viewpointFor } from "@/v2/catalog";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
 import { approvedCoachMedia, nextApprovedCoachMedia } from "@/v2/approved-coach-media";
+import { LockedMediaPreview } from "@/v2/locked-media-preview";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
 import { playMarcusCue, preloadMarcusAudio, stopMarcusCue } from "@/v2/marcus-cue-audio";
 import {
@@ -30,7 +31,7 @@ import {
 import { speakDetailedExercise, speakDetailedExerciseWhenReady, stopDetailedExerciseSpeech } from "@/v2/detailed-exercise-speech";
 import { playFridayPremiumCue, preloadFridayPremiumCue, stopFridayPremiumCue, hasFridayPremiumCue } from "@/v2/friday-premium-voice";
 import { playMarcusTrainer, stopMarcusTrainer } from "@/v2/marcus-trainer-audio";
-import { canSpeakCoachReply, coachReplySpeaking, speakCoachReply, stopCoachReply, subscribeCoachReplySpeech } from "@/v2/coach-reply-speech";
+import { stopCoachReply } from "@/v2/coach-reply-speech";
 import { V2TrainingCamera } from "@/v2/training-camera";
 import { M3GymRenderer } from "@/v2/renderer";
 import { hasApprovedRealTimeCoach } from "@/v2/rig-release";
@@ -44,8 +45,13 @@ import {
 } from "@/v2/live-flex-bridge";
 import { readAthletePortrait, saveAthletePortrait } from "@/v2/athlete-portrait";
 import { WorkoutOpeningScene } from "@/v2/workout-opening-scene";
-import { recommendProgression, warmupPlanFor } from "@/v2/progression";
-import { createV2Session, v2SessionReducer } from "@/v2/session";
+import { recommendProgression, warmupPlanFor, previousCleanStreak } from "@/v2/progression";
+import { saveV2History, useApp, setState, todayKey } from "@/lib/store";
+import { flexSnapshot, flexContextLine, localFlexReply, normalizeFlexProfile } from "@/lib/flex-intelligence";
+import { flexDailyPlan, dailyCheckFor, type DailyFocus, type DailyReadiness } from "@/lib/flex-daily-plan";
+import { flexMartialPlan } from "@/lib/flex-martial-plan";
+import { flexMealPlan } from "@/lib/flex-meal-plan";
+import { createV2Session, v2SessionReducer, movementConfirmed, validSupersetPairs, activeSuperset } from "@/v2/session";
 import type { V2Mode, V2Session } from "@/v2/types";
 
 export const Route = createFileRoute("/v2")({
@@ -94,6 +100,12 @@ function V2Coach() {
   );
   const [session, dispatch] = useReducer(v2SessionReducer, workout, createV2Session);
   const [hydrated, setHydrated] = useState(false);
+  const appState = useApp();
+  const shared = flexSnapshot(appState, todayKey(), mountainDayKey());
+  const daily = flexDailyPlan(appState, mountainDayKey(), todayKey(), originalWorkoutForToday(), ALL_V2_WORKOUTS);
+  const martial = flexMartialPlan(appState, ALL_V2_WORKOUTS, mountainDayKey());
+  const meals = flexMealPlan(appState,todayKey());
+  const [editFlexProfile, setEditFlexProfile] = useState(false);
   const [showOpening, setShowOpening] = useState(false);
   const [openingStarting, setOpeningStarting] = useState(false);
   const [athletePortrait, setAthletePortrait] = useState<string | null>(null);
@@ -110,6 +122,10 @@ function V2Coach() {
   // steps or equipment. The provider/voice remains mounted in either mode.
   const [showTalkingFace, setShowTalkingFace] = useState(false);
   const voiceControl = useVoiceControl();
+  const [actualMotionPlaying, setActualMotionPlaying] = useState(false);
+  const [previewMotion, setPreviewMotion] = useState(false);
+  useEffect(()=>setPreviewMotion(false),[session.workout.id,session.exerciseIndex,session.running]);
+  const maySwitchWorkout = !session.running && (session.phase === "complete" || (session.phase === "ready" && !session.completedSetIds.length));
   const [liveCue, setLiveCue] = useState<string | null>(null);
   // Conversation transcripts belong beside the workout, never as subtitles
   // covering the moving coach. Preserve answers when an exercise cue changes.
@@ -137,7 +153,6 @@ function V2Coach() {
     liveFlexSpeaking,
     () => false,
   );
-  const replySpeaking = useSyncExternalStore(subscribeCoachReplySpeech, coachReplySpeaking, () => false);
   const receiveBoxing = useCallback((snapshot: BoxingSnapshot) => { latestBoxing.current = snapshot; }, []);
   const reportRound = useCallback((report: string) => { setRoundFeedback(report); }, []);
 
@@ -206,6 +221,8 @@ function V2Coach() {
             completedSetIds: Array.isArray(s.completedSetIds)
               ? s.completedSetIds.filter((id): id is string => typeof id === "string")
               : [],
+            trainingProfile: s.trainingProfile === "general" ? "general" : "recovery",
+            supersetPairs: validSupersetPairs(savedWorkout, s.supersetPairs),
             targetWeights:
               s.targetWeights && typeof s.targetWeights === "object" && !Array.isArray(s.targetWeights)
                 ? s.targetWeights
@@ -249,17 +266,43 @@ function V2Coach() {
     setLiveCue(null);
   }, [session.exerciseIndex, session.workout.id]);
 
-  useEffect(() => () => {
-    stopMarcusCue();
-    stopListening();
-    stopDetailedExerciseSpeech();
-    stopFridayPremiumCue();
+  useEffect(() => {
+    setStrictFlexCommands(true);
+    return () => {
+      setStrictFlexCommands(false);
+      stopMarcusCue();
+      stopMarcusTrainer();
+      stopListening();
+      stopDetailedExerciseSpeech();
+      stopFridayPremiumCue();
+      stopCoachReply();
+      interruptLiveFlex();
+    };
   }, []);
+
+  useEffect(() => {
+    if (!hydrated || session.phase !== "complete" || !session.completedSetIds.length) return;
+    saveV2History({
+      date: mountainDayKey(), workoutId: session.workout.id, title: session.workout.title,
+      elapsedSeconds: session.elapsedSeconds,
+      exercises: session.workout.exercises.filter((ex) => session.completedSetIds.some(
+        (key) => key.startsWith(ex.id + ":")
+      )).map((ex) => ({
+        id: ex.id, name: ex.name, weight: session.targetWeights[ex.id] ?? 0,
+        sets: Array.from({ length: ex.sets }, (_, index) =>
+          session.completedSetIds.includes(ex.id + ":" + index)
+            ? { ...(session.setResults[ex.id]?.[index] ?? { reps: null, cleanForm: null }), completed: true }
+            : { reps: null, cleanForm: null, completed: false }),
+      })),
+    });
+  }, [hydrated, session]);
 
   const exercise = session.workout.exercises[session.exerciseIndex];
   const viewpoint = viewpointFor(session.mode);
+  const currentPair = activeSuperset(session);
+  const dayKey = session.workout.id.startsWith("weekly-") ? session.workout.id.slice(7) : "";
+  const savedSupersets = validSupersetPairs(session.workout, appState.savedPairs[dayKey] ?? []);
   const media = approvedCoachMedia(exercise);
-  const recoveredMedia = media ? undefined : recoveredMotionFor(exercise);
   const preload = nextApprovedCoachMedia(session.workout.exercises, session.exerciseIndex);
   useEffect(() => {
     if (!hydrated) return;
@@ -279,12 +322,13 @@ function V2Coach() {
   const progression =
     exercise?.category === "strength" &&
     completedResults.length === exercise.sets &&
+    Array.from({ length: exercise.sets }, (_, index) => session.completedSetIds.includes(exercise.id + ":" + index)).every(Boolean) &&
     targetWeight > 0
       ? recommendProgression({
           exercise,
           currentWeight: targetWeight,
           results: completedResults,
-          previousTopRangeStreak: 0,
+          previousTopRangeStreak: previousCleanStreak(appState.v2History ?? [], exercise, targetWeight, mountainDayKey()),
         })
       : null;
 
@@ -298,6 +342,12 @@ function V2Coach() {
       if (speakDetailedExercise(cue)) lastSpokenFeedback.current = { text: cue, at: now };
     },
     [voiceOn, session.running],
+  );
+
+  const autoCompleteCameraSet = useCallback(
+    (workoutId: string, exerciseIndex: number, setIndex: number, reps: number) => {
+      dispatch({ type: "camera-complete", workoutId, exerciseIndex, setIndex, reps });
+    }, [],
   );
 
   const captureReps = useCallback(
@@ -352,7 +402,7 @@ function V2Coach() {
         : (session.setIndex % 2 === 1 ? movementCue : breathingCue);
       message = `${exercise.name}. Set ${session.setIndex + 1} of ${exercise.sets}. Target: ${exercise.reps ?? `${exercise.seconds ?? 30} seconds`}.${targetWeight > 0 ? ` Working weight: ${targetWeight} pounds.` : ""} ${setupCue} ${focusedCue}${exercise.seconds ? "" : " When your prescribed reps are finished, tap complete set or say complete set with hands-free commands on."}`;
     } else if (session.phase === "rest") {
-      message = `Rest ${exercise.restSeconds} seconds. Reset your breathing and prepare for set ${session.setIndex + 1}.`;
+      message = `Rest ${session.phaseSecondsLeft ?? exercise.restSeconds} seconds. Reset your breathing and prepare for set ${session.setIndex + 1}.`;
     } else if (session.phase === "transition") {
       const setWord = exercise.sets === 1 ? "set" : "sets";
       message = `Next: ${exercise.name}. ${exercise.sets} ${setWord}, ${exercise.reps ?? `${exercise.seconds ?? 30} seconds`}. ${setupCue}`;
@@ -431,10 +481,14 @@ function V2Coach() {
       switch (command) {
         case "start":
         case "resume":
+          if (daily.status === "stop") { setLiveCue(daily.detail); return; }
           dispatch({ type: "start" });
-          setLiveCue("Workout resumed.");
+          setLiveCue(movementConfirmed(session) ? "Workout resumed." : "Review your workout or movement before starting.");
           return;
         case "pause":
+          setPreviewMotion(false);
+          stopMarcusTrainer();
+          interruptLiveFlex();
           stopCoachReply();
           stopMarcusCue();
           stopFridayPremiumCue();
@@ -443,12 +497,13 @@ function V2Coach() {
           setLiveCue("Workout paused.");
           return;
         case "completeSet": {
-          if (session.phase !== "work") {
-            setLiveCue("You are already between sets. The workout will continue automatically.");
+          if (!session.running || session.phase !== "work" || !movementConfirmed(session)) {
+            setLiveCue("No active set to complete. Review or resume your workout first.");
             return;
           }
           const observed = metricsSnapshot();
           if (exercise?.category === "strength" &&
+              session.setResults[exercise.id]?.[session.setIndex]?.reps == null &&
               observed && observed.confidence >= 0.65 && observed.reps > 0) {
             dispatch({
               type: "set-reps", exerciseId: exercise.id,
@@ -461,13 +516,8 @@ function V2Coach() {
         }
         case "next":
         case "skip":
-          // Explicit next/skip remains available, but ordinary set completion
-          // should use the hands-free "done" command.
-          if (session.phase !== "work") {
-            setLiveCue("You are already between sets. The workout will continue automatically.");
-            return;
-          }
-          dispatch({ type: "complete-set" });
+          dispatch({ type: "skip-exercise" });
+          setLiveCue("Movement skipped. Review the next movement before training.");
           return;
         case "previous":
           dispatch({
@@ -476,13 +526,16 @@ function V2Coach() {
           });
           return;
         case "repeat":
-          dispatch({ type: "select-exercise", exerciseIndex: session.exerciseIndex });
+          if (exercise && voiceOn) { stopMarcusCue(); stopMarcusTrainer(); stopFridayPremiumCue(); stopDetailedExerciseSpeech(); interruptLiveFlex(); void playMarcusTrainer(exercise.motionKey, "full").then(ok=>{if(!ok)setLiveCue("Original Marcus instruction is unavailable. Use the written exercise cues.");}); }
+          else setLiveCue(exercise?.cues.join(". ") ?? "Select an exercise first.");
           return;
         case "showDemo":
           dispatch({ type: "set-mode", mode: "coach" });
+          if (!session.running) setPreviewMotion(true);
+          setLiveCue(approvedCoachMedia(exercise) ? "Opening the existing exercise demonstration." : "No approved demonstration for this movement yet.");
           return;
         case "cameraOn":
-          void startCamera(patternFor(exercise?.motionKey) ?? patternFor(exercise?.id));
+          void startCamera(v2PatternFor(exercise?.motionKey));
           return;
         case "cameraOff":
           stopCamera();
@@ -529,6 +582,8 @@ function V2Coach() {
           return;
         }
         case "muteCoach":
+          stopMarcusTrainer();
+          interruptLiveFlex();
           stopCoachReply();
           setVoiceOn(false);
           stopMarcusCue();
@@ -542,6 +597,9 @@ function V2Coach() {
           setLiveCue(`${FLEX_NAME}'s ${FLEX_VOICE_NAME} voice is on. Detailed coaching remains on screen.`);
           return;
         case "end":
+          setPreviewMotion(false);
+          stopMarcusTrainer();
+          interruptLiveFlex();
           stopCoachReply();
           stopMarcusCue();
           stopFridayPremiumCue();
@@ -573,6 +631,7 @@ function V2Coach() {
       const dialogueBefore = coachDialogue.current.slice(-8);
       const next = session.workout.exercises[session.exerciseIndex + 1];
       const context = {
+        nutrition: ("Martial arts practice focus: "+martial.current.title+". Meal plan: "+meals.prefs.meals+" meals, "+meals.prefs.pattern+" pattern. "+daily.headline+". "+daily.detail+" "+flexContextLine(shared)).slice(0,1800),
         workout: session.workout.title,
         exercise: exercise?.name,
         phase: session.phase,
@@ -604,8 +663,7 @@ function V2Coach() {
               ("The camera recorded " + boxer.leadPunches + " completed lead-hand cycles and " +
               boxer.rearPunches + " rear-hand cycles. I cannot verify impact or hidden foot pivot.")
             : null;
-          const line = reply || observed ||
-            "The conversation service did not answer. Try asking again; workout commands and recorded instructions still work.";
+          const line = /chest pain|faint|dizz|numb|sharp pain|severe pain/i.test(phrase) ? localFlexReply(phrase, shared, session.workout.title, exercise?.name) : daily.status === "stop" ? daily.detail : reply || (/form|camera|how did.*look/i.test(phrase) ? observed : null) || (/what.*today|today.*plan|train.*today|daily plan/i.test(phrase) ? daily.headline + ". " + daily.detail + " " + daily.nutrition : localFlexReply(phrase, shared, session.workout.title, exercise?.name));
           coachDialogue.current = [
             ...coachDialogue.current,
             `Athlete: ${phrase}`,
@@ -618,9 +676,8 @@ function V2Coach() {
           setFlexThinking(false);
           if (voiceOn) {
             const spokenByLiveFlex = await speakThroughLiveFlex(line);
-            const spokenByDevice = !spokenByLiveFlex && speakCoachReply(line);
-            setVoiceError(spokenByLiveFlex || spokenByDevice ? null :
-              "Reply shown as text because this browser could not play speech.");
+            setVoiceError(spokenByLiveFlex ? null :
+              "Reply shown as text: approved synchronized Marcus speech is not connected.");
           }
         })
         .finally(() => {
@@ -633,13 +690,16 @@ function V2Coach() {
       setConversationHandler(null);
     };
   }, [
-    session.exerciseIndex, session.workout, session.phase,
+    session.exerciseIndex, session.workout, session.phase, session.running,
+    session.clearedExerciseIds, session.setResults, session.supersetPairs, session.trainingProfile, session.planConfirmed, appState,
     session.setIndex, exercise?.id, exercise?.motionKey,
     exercise?.name, exercise?.sets, exercise?.reps, targetWeight, voiceOn,
   ]);
 
   const toggleVoice = async () => {
     if (voiceOn) {
+      stopMarcusTrainer();
+      interruptLiveFlex();
       stopCoachReply();
       stopMarcusCue();
       stopDetailedExerciseSpeech();
@@ -669,6 +729,8 @@ function V2Coach() {
 
   const toggleWorkout = () => {
     if (session.running) {
+      stopMarcusTrainer();
+      interruptLiveFlex();
       stopMarcusCue();
       stopFridayPremiumCue();
       stopDetailedExerciseSpeech();
@@ -676,6 +738,7 @@ function V2Coach() {
       return;
     }
 
+    if (daily.status === "stop") { setLiveCue(daily.detail); return; }
     // A Start/Resume tap is a browser-approved user gesture. Use it to keep
     // coach audio unlocked across Coach, Shadow, Manual and Glasses scenes.
     unlockRecordedCoachAudio();
@@ -686,6 +749,12 @@ function V2Coach() {
 
   const startFromOpening = async () => {
     if (openingStarting) return;
+    if (daily.status === "stop") { dismissOpening(); setLiveCue(daily.detail); return; }
+    if (!movementConfirmed(session)) {
+      dismissOpening();
+      setLiveCue("Review your workout or movement before starting.");
+      return;
+    }
     setOpeningStarting(true);
     setVoiceError(null);
     // Start Workout is the only opening-scene exit and also unlocks audio.
@@ -708,14 +777,13 @@ function V2Coach() {
   const glasses = session.mode === "glasses";
   const isFighterMovement = exercise?.category === "boxing" || exercise?.category === "kickboxing";
   const guardClip = isFighterMovement ? coachMotionFor("guardReset") : undefined;
-  const stageMedia = session.phase === "rest" && guardClip ? guardClip : (media ?? recoveredMedia);
+  const stageMedia = session.phase === "rest" && guardClip ? guardClip : media;
   const stableCoachFraming = exercise?.motionKey === "hamstringCurl";
-  const stageUsesRecovered = Boolean(!media && recoveredMedia && stageMedia === recoveredMedia);
   const stagePreloadUrl = isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
-  const videoPlaying = session.running && (session.phase === "work" ||
-    (session.phase === "rest" && isFighterMovement && Boolean(guardClip)));
+  const videoPlaying = (!session.running && previewMotion && session.phase !== "complete") || (session.running && (session.phase === "work" ||
+    (session.phase === "rest" && isFighterMovement && Boolean(guardClip))));
   // Full 6s technique demonstrations play seven complete guard-to-guard
   // cycles within the 40s bell. The full-length combo is nearly 1:1.
   const videoRate = session.phase === "work" && isFighterMovement && exercise?.seconds === 40
@@ -725,7 +793,7 @@ function V2Coach() {
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
     speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking,
-    demonstrating: Boolean(stageMedia && videoPlaying),
+    demonstrating: Boolean(showCoach && stageMedia && videoPlaying && actualMotionPlaying && !realTimeRigReady),
     listening: voiceControl.listening,
   });
 
@@ -779,13 +847,15 @@ function V2Coach() {
           <button
             type="button"
             onClick={() => {
+              if (!maySwitchWorkout) return;
               const boxing = V2_WORKOUTS.find((item) => item.id === "boxing-kickboxing");
               if (!boxing) return;
               setWorkoutId(boxing.id);
               dispatch({ type: "reset", workout: boxing });
               dispatch({ type: "set-mode", mode: "shadow" });
             }}
-            className="min-h-11 max-w-[48%] rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-[11px] font-black uppercase leading-tight tracking-wide text-cyan-200"
+            disabled={!maySwitchWorkout}
+            className="min-h-11 max-w-[48%] rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-[11px] font-black uppercase leading-tight tracking-wide text-cyan-200 disabled:opacity-40"
           >
             Boxing + Kickboxing
           </button>
@@ -808,12 +878,14 @@ function V2Coach() {
           <button
             type="button"
             onClick={() => {
+              if (!maySwitchWorkout) return;
               const day = originalWorkoutForToday();
               setWorkoutId(day.id);
               dispatch({ type: "reset", workout: day });
               setLiveCue("Original " + day.title + " workout loaded. Press Start when ready.");
             }}
-            className="min-h-11 rounded-xl bg-cyan-300 px-4 text-xs font-black text-black"
+            disabled={!maySwitchWorkout}
+            className="min-h-11 rounded-xl bg-cyan-300 px-4 text-xs font-black text-black disabled:opacity-40"
           >
             Load today's FULL workout
           </button>
@@ -824,6 +896,23 @@ function V2Coach() {
           </p>
         )}
 
+        {session.phase !== "complete" && (
+          <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Training profile">
+            <span className="text-xs text-white/65">Training:</span>
+            <button type="button" disabled={session.running} aria-pressed={session.trainingProfile === "general"} onClick={() => dispatch({ type: "set-training-profile", profile: "general" })} className={`min-h-10 rounded-lg border px-3 text-xs font-bold disabled:opacity-40 ${session.trainingProfile === "general" ? "border-cyan-300 bg-cyan-300/15 text-cyan-100" : "border-white/20"}`}>Full-body training</button>
+            <button type="button" disabled={session.running} aria-pressed={session.trainingProfile === "recovery"} onClick={() => dispatch({ type: "set-training-profile", profile: "recovery" })} className={`min-h-10 rounded-lg border px-3 text-xs font-bold disabled:opacity-40 ${session.trainingProfile === "recovery" ? "border-cyan-300 bg-cyan-300/15 text-cyan-100" : "border-white/20"}`}>Movement review</button>
+          </div>
+        )}
+        {!movementConfirmed(session) && session.phase !== "complete" && (
+          <section className="mt-3 rounded-xl border border-amber-300/30 bg-amber-300/5 p-3" aria-label="Movement readiness">
+            <p className="text-sm font-bold">{session.trainingProfile === "general" ? "Review the full workout before training" : "Review before training: " + exercise?.name}</p>
+            <p className="mt-1 text-xs text-white/70">{session.trainingProfile === "general" ? "Standing, seated and bench exercises are supported. Review the planned movements and choose Movement review if any need individual checks. Skip any unsuitable exercise." : "Only continue if this exact movement, equipment and load are allowed under your current exercise restrictions. If unsure, skip it and check with your clinician. The coach cannot determine medical clearance."}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" disabled={session.running} onClick={() => session.trainingProfile === "general" ? dispatch({ type: "confirm-plan", workoutId: session.workout.id }) : dispatch({ type: "confirm-movement", workoutId: session.workout.id, exerciseIndex: session.exerciseIndex })} className="min-h-11 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black disabled:opacity-40">{session.trainingProfile === "general" ? "Workout reviewed" : "Confirm movement is permitted"}</button>
+              <button type="button" onClick={() => dispatch({ type: "skip-exercise" })} className="min-h-11 rounded-lg border border-white/20 px-3 text-xs font-bold">{currentPair ? "Skip remaining pair" : "Skip movement"}</button>
+            </div>
+          </section>
+        )}
         <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
           <section className="relative h-[78dvh] min-h-[520px] max-h-[760px] self-start overflow-hidden rounded-3xl border border-white/10 bg-[#070c12]">
             <LiveFlexProvider
@@ -831,21 +920,21 @@ function V2Coach() {
               visible={showCoach && session.phase !== "complete" && (showTalkingFace || !stageMedia)}
             />
             {realTimeRigReady && <M3GymRenderer session={session} />}
+            {!session.running && showCoach && !realTimeRigReady && stageMedia && session.phase !== "complete" && (
+              <button type="button" onClick={()=>setPreviewMotion(v=>!v)} className="absolute right-4 top-24 z-20 min-h-11 rounded-xl border border-white/25 bg-black/75 px-3 text-xs font-bold">{previewMotion?"Stop demo":"Watch demo"}</button>
+            )}
             {showCoach && !realTimeRigReady && stageMedia && (
               <CoachMotion
                 key={stageMedia.url}
                 url={stageMedia.url}
                 playing={showCoach && videoPlaying}
+                onPlaybackChange={setActualMotionPlaying}
                 rate={videoRate}
                 stableFraming={stableCoachFraming}
                 cycleKey={`${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase === "rest" ? "rest" : "work"}`}
                 preloadUrl={stagePreloadUrl}
                 className="absolute inset-x-0 top-[90px] bottom-[124px] w-full lg:top-[72px] lg:bottom-[118px]"
-                label={
-                  stageUsesRecovered
-                    ? `Motion demo of ${exercise?.name ?? "movement"}`
-                    : `Approved coach demonstrating ${exercise?.name ?? "movement"}`
-                }
+                label={`Approved coach demonstrating ${exercise?.name ?? "movement"}`}
               />
             )}
             {showCoach && !realTimeRigReady && !stageMedia && (
@@ -853,7 +942,12 @@ function V2Coach() {
                 className="absolute inset-0 bg-[#070c12]"
                 data-testid="motion-pending-stage"
                 aria-label={`Approved motion pending for ${exercise?.name ?? "movement"}`}
-              />
+              >
+                <div className="absolute inset-x-4 top-1/3 rounded-xl border border-white/15 bg-black/60 p-4 text-center">
+                  <p className="font-bold">Approved demonstration pending</p>
+                  <p className="mt-2 text-sm text-white/65">Follow the written setup only if you already know the exercise and have clearance. No substitute trainer will be shown.</p>
+                </div>
+              </div>
             )}
             {glasses && !realTimeRigReady && (
               <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_center,#142630,#05090d_65%)]">
@@ -902,6 +996,7 @@ function V2Coach() {
               session={session}
               onCue={giveFeedback}
               onRepCapture={captureReps}
+              onAutoComplete={autoCompleteCameraSet}
               stance={boxingStance}
               onBoxingSnapshot={receiveBoxing}
               onRoundSummary={reportRound}
@@ -923,7 +1018,7 @@ function V2Coach() {
                     <button
                       type="button"
                       onClick={toggleWorkout}
-                      disabled={session.phase === "complete"}
+                      disabled={session.phase === "complete" || (!session.running && (!movementConfirmed(session) || daily.status === "stop"))}
                       className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-cyan-300 px-4 text-xs font-black uppercase text-black disabled:opacity-35"
                       aria-label={session.running ? "Pause workout" : "Start workout"}
                     >
@@ -933,7 +1028,7 @@ function V2Coach() {
                     <button
                       type="button"
                       onClick={() => dispatch({ type: "complete-set" })}
-                      disabled={session.phase !== "work"}
+                      disabled={session.phase !== "work" || !session.running}
                       className="grid size-11 place-items-center rounded-xl bg-white/15 disabled:opacity-35"
                       aria-label="Complete set and advance"
                     >
@@ -941,7 +1036,11 @@ function V2Coach() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => dispatch({ type: "reset", workout })}
+                      onClick={() => {
+                        if (!maySwitchWorkout && !window.confirm("Reset this session and discard its unfinished sets?")) return;
+                        stopMarcusCue(); stopMarcusTrainer(); stopDetailedExerciseSpeech(); stopFridayPremiumCue(); interruptLiveFlex();
+                        dispatch({ type: "reset", workout });
+                      }}
                       className="grid size-11 place-items-center rounded-xl bg-white/15"
                       aria-label="Reset workout"
                     >
@@ -1081,7 +1180,7 @@ function V2Coach() {
                 </button>
               )}
               <p className="mt-2 text-[11px] text-white/45">
-                Marcus's approved recordings teach the workout. Live conversational replies use the device's available speech voice until synchronized Marcus is connected.
+                Marcus's approved recordings teach the workout. Unrecorded replies remain text until approved synchronized Marcus speech is connected.
               </p>
               {(flexThinking || lastCoachAnswer) && (
                 <div data-testid="flex-conversation-reply" aria-live="polite"
@@ -1094,7 +1193,7 @@ function V2Coach() {
                     {flexThinking ? "Preparing your answer…" : lastCoachAnswer}
                   </p>
                   {!flexThinking && lastCoachAnswer && voiceOn && (
-                    <button type="button" onClick={() => void speakCoachReply(lastCoachAnswer)}
+                    <button type="button" onClick={() => void speakThroughLiveFlex(lastCoachAnswer).then(ok => setVoiceError(ok ? null : "Approved live Marcus voice is not connected."))}
                       aria-label="Replay Flex answer"
                       className="mt-3 min-h-10 rounded-lg border border-cyan-300/25 px-3 text-xs font-bold text-cyan-100">
                       Replay answer aloud
@@ -1102,8 +1201,6 @@ function V2Coach() {
                   )}
                 </div>
               )}
-              {replySpeaking && <p className="mt-2 text-xs font-bold text-cyan-200">Flex is answering aloud · temporary device voice</p>}
-              {voiceOn && !canSpeakCoachReply() && !liveProviderSpeaking && <p className="mt-2 text-xs text-amber-200">Browser speech unavailable; answers will still appear on screen.</p>}
               {voiceError && <p className="mt-2 text-xs text-amber-200">{voiceError}</p>}
               {voiceControlAvailable() ? (
                 <>
@@ -1122,7 +1219,7 @@ function V2Coach() {
                     {voiceControl.listening ? `Stop ${FLEX_NAME} listening` : `Enable ${FLEX_NAME} listening`}
                   </button>
                   <p className="mt-2 text-[11px] leading-relaxed text-white/45">
-                    Start or Resume enables hands-free listening with microphone permission. Ask “Flex, how do I do this?” Android recognition restarts after silence while the page is open; background listening depends on phone restrictions.
+                    Start or Resume enables hands-free listening with microphone permission. Say “Flex, next exercise” or ask “Flex, what should I eat today?” Plain pause and stop commands also work when Flex is not speaking; address Flex by name to interrupt speech. Android may restart recognition after silence. Your browser may process speech online; background listening is not guaranteed.
                   </p>
                   {voiceControl.heard && (
                     <p className="mt-1 text-[11px] text-cyan-200">
@@ -1149,7 +1246,7 @@ function V2Coach() {
                 <input
                   value={flexQuestion}
                   onChange={(event) => setFlexQuestion(event.target.value)}
-                  placeholder="Ask Flex anything about this workout…"
+                  placeholder="Ask Flex about training, meals or recovery…"
                   aria-label="Ask Flex"
                   className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-3 text-xs text-white outline-none placeholder:text-white/35 focus:border-cyan-300/50"
                 />
@@ -1171,7 +1268,9 @@ function V2Coach() {
                 Workout
                 <select
                   value={workoutId}
+                  disabled={!maySwitchWorkout}
                   onChange={(event) => {
+                    if (!maySwitchWorkout) return;
                     const nextWorkout = ALL_V2_WORKOUTS.find((w) => w.id === event.target.value) ??
                       originalWorkoutForToday();
                     setWorkoutId(nextWorkout.id);
@@ -1186,10 +1285,58 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
-              {session.workout.exercises.some((item) => !approvedCoachMedia(item) && !recoveredMotionFor(item)) && (
+              <section className="mt-3 rounded-xl border border-cyan-300/30 p-3" aria-label="Flex daily plan">
+                <p className="text-sm font-bold">Flex · Today's plan</p>
+                <label className="mt-2 block text-xs">How do you feel?
+                  <select value={daily.check.readiness} onChange={e=>{const readiness=e.target.value as DailyReadiness;if(readiness==="symptoms"){dispatch({type:"pause"});stopCoachReply();stopMarcusCue();stopMarcusTrainer();stopFridayPremiumCue();stopDetailedExerciseSpeech();interruptLiveFlex();}setState(s=>({...s,flexDailyCheck:{...dailyCheckFor(s.flexDailyCheck,mountainDayKey()),readiness}}));}} className="mt-1 min-h-10 w-full rounded-lg bg-[#111920] border border-white/10 px-2">
+                    <option value="unknown">Not checked</option><option value="ready">Ready to review training</option><option value="low-energy">Low energy / need recovery</option><option value="symptoms">Concerning symptoms — stop</option>
+                  </select>
+                </label>
+                <label className="mt-2 block text-xs">Today's focus
+                  <select value={daily.check.focus} disabled={session.running} onChange={e=>{const focus=e.target.value as DailyFocus;setState(s=>({...s,flexDailyCheck:{...dailyCheckFor(s.flexDailyCheck,mountainDayKey()),focus}}));}} className="mt-1 min-h-10 w-full rounded-lg bg-[#111920] border border-white/10 px-2">
+                    <option value="scheduled">My scheduled program</option><option value="strength">Strength</option><option value="martial arts">Martial arts</option><option value="conditioning">Conditioning</option><option value="mobility">Mobility</option>
+                  </select>
+                </label>
+                <p className="mt-3 font-bold text-sm" role="status">{daily.headline}</p><p className="mt-1 text-xs text-white/75">{daily.detail}</p>
+                <p className="mt-2 text-xs text-white/65">{daily.nutrition}</p><p className="mt-2 text-xs text-white/65">{daily.recovery}</p>
+                {daily.workoutId && daily.workoutId !== session.workout.id && <button type="button" disabled={session.running || (session.phase!=="ready" && session.phase!=="complete") || (session.phase!=="complete" && session.completedSetIds.length>0)}
+                  className="mt-2 min-h-11 rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black disabled:opacity-35"
+                  onClick={()=>{const suggested=ALL_V2_WORKOUTS.find(w=>w.id===daily.workoutId);if(!suggested)return;setWorkoutId(suggested.id);dispatch({type:"reset",workout:suggested});setLiveCue("Suggested workout selected. Review before starting.");}}>Select suggested workout</button>}
+                {daily.workoutId===session.workout.id && <p className="mt-2 text-xs text-cyan-200">Suggested workout already selected.</p>}
+                <details className="mt-3 border-t border-white/10 pt-3"><summary className="cursor-pointer text-sm font-bold">Martial arts practice progression</summary><p className="mt-2 text-xs">Current focus: {martial.current.title}. {martial.current.goal}</p>{martial.stages.map(stage=><div key={stage.title} className="mt-2"><p className="text-xs font-bold">{stage.title}</p>{stage.drills.map(drill=><p key={drill.key} className="text-xs text-white/65">{drill.key.replace(/([A-Z])/g," $1")} · {Math.min(drill.practiceDays,2)}/2 logged practice dates</p>)}</div>)}<p className="mt-2 text-xs text-white/65">{martial.note}</p></details>
+                <a href="/nutrition" className="mt-3 inline-block text-xs text-cyan-200 underline">Review your {meals.prefs.meals}-meal plan</a>
+              </section>
+              <section className="mt-3 rounded-xl border border-white/10 p-3" aria-label="Shared coaching profile">
+                <p className="text-sm font-bold">Your Flex coaching profile</p>
+                <p className="mt-1 text-xs text-white/65">Strength · martial arts · nutrition · conditioning · mobility · recovery</p>
+                <p className="mt-2 text-xs">{shared.todaySessions} completed FLEX session records today. {shared.nutrition.logged ? shared.nutrition.protein + " g protein logged so far." : "No food logged today."}</p>
+                <div className="mt-2 flex flex-wrap gap-3 text-xs text-cyan-200">
+                  <button type="button" onClick={()=>setEditFlexProfile(!editFlexProfile)}>{editFlexProfile?"Close profile":"Edit goals & equipment"}</button>
+                  <a href="/nutrition" className="underline">Nutrition log</a>
+                  <a href="/progress" className="underline">Progress</a>
+                </div>
+                {editFlexProfile && <div className="mt-2 space-y-2">
+                  {([{key:"goal",label:"Fitness goals"},{key:"equipment",label:"Available equipment"},{key:"foodPreferences",label:"Food preferences"}] as const).map(field=><label key={field.key} className="block text-xs">{field.label}
+                    <textarea maxLength={300} value={appState.flexProfile?.[field.key] ?? ""} onChange={event=>{const value=event.target.value;setState(s=>({...s,flexProfile:{...normalizeFlexProfile(s.flexProfile),[field.key]:value}}));}} className="mt-1 w-full rounded-lg border border-white/10 bg-[#111920] p-2" />
+                  </label>)}
+                </div>}
+              </section>
+              {!session.running && <div className="mt-3"><LockedMediaPreview /></div>}
+              {savedSupersets.length > 0 && (
+                <button type="button" aria-pressed={session.supersetPairs.length > 0}
+                  disabled={session.running || session.phase !== "ready" || session.completedSetIds.length > 0}
+                  onClick={() => dispatch({ type: "configure-supersets", pairs: session.supersetPairs.length ? [] : savedSupersets })}
+                  className="mt-2 min-h-11 w-full rounded-lg border border-cyan-300/30 px-3 text-xs font-bold disabled:opacity-40">
+                  {session.supersetPairs.length ? "Saved supersets enabled" : "Use saved supersets"}
+                </button>
+              )}
+              {session.supersetPairs.length > 0 && (
+                <p className="mt-2 text-xs text-cyan-200">Paired rounds: {session.supersetPairs.length}. Rest after the second movement; review as required by your training profile.</p>
+              )}
+              {session.workout.exercises.some((item) => !approvedCoachMedia(item)) && (
                 <p role="status" className="mt-2 text-xs text-amber-200">
-                  Moving demos still missing: {session.workout.exercises
-                    .filter((item) => !approvedCoachMedia(item) && !recoveredMotionFor(item))
+                  Approved moving demos still missing: {session.workout.exercises
+                    .filter((item) => !approvedCoachMedia(item))
                     .map((item) => item.name).join(", ")}. These exercises remain in your workout.
                 </p>
               )}
@@ -1202,16 +1349,17 @@ function V2Coach() {
                     <button
                       key={item.id}
                       type="button"
+                      disabled={session.supersetPairs.length > 0}
                       onClick={() => dispatch({ type: "select-exercise", exerciseIndex: index })}
                       className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-left text-xs ${
                         selected ? "bg-cyan-300/15 text-cyan-100" : "bg-black/25 text-white/65"
                       }`}
                     >
-                      <span>{index + 1}. {item.name}</span>
+                      <span>{index + 1}. {item.name}{session.supersetPairs.some((pair) => pair.a === item.id || pair.b === item.id) ? " · paired" : ""}</span>
                       {approved ? (
                         <Check className="size-4 shrink-0 text-emerald-300" />
                       ) : recovered ? (
-                        <span className="shrink-0 rounded-full bg-amber-300/10 px-2 py-1 text-[9px] font-black text-amber-200">Motion demo</span>
+                        <span className="shrink-0 rounded-full bg-amber-300/10 px-2 py-1 text-[9px] font-black text-amber-200">Identity review</span>
                       ) : (
                         <span className="shrink-0 rounded-full border border-white/10 px-2 py-1 text-[9px] font-black text-white/45">Motion pending</span>
                       )}

@@ -2,12 +2,13 @@ import { Camera, CameraOff, RefreshCw, ScanEye } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   attachVideo, cameraSupported, setCalibrating, setPattern, startCamera,
-  stopCamera, useCamera,
+  stopCamera, useCamera, setTrackingActive, metricsSnapshot,
 } from "@/lib/vision/camera";
-import { patternFor } from "@/lib/vision/patterns";
+import { v2PatternFor } from "@/lib/vision/patterns";
 import { KickTracker, type KickKind, type KickSnapshot } from "./kick-tracker";
 import { BoxingFormTracker, type BoxingDrill, type BoxingSnapshot, type BoxingStance } from "./boxing-form";
-import type { V2Mode, V2Session } from "./types";
+import type { V2Session } from "./types";
+import { cameraAutoTarget } from "./session";
 
 const BONES: [number, number][] = [
   [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
@@ -18,12 +19,13 @@ type Props = {
   session: V2Session;
   onCue: (cue: string) => void;
   onRepCapture: (reps: number) => void;
+  onAutoComplete: (workoutId: string, exerciseIndex: number, setIndex: number, reps: number) => void;
   stance: BoxingStance;
   onRoundSummary?: (summary: string) => void;
   onBoxingSnapshot?: (snapshot: BoxingSnapshot) => void;
 };
 
-export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRoundSummary, onBoxingSnapshot }: Props) {
+export function V2TrainingCamera({ session, onCue, onRepCapture, onAutoComplete, stance, onRoundSummary, onBoxingSnapshot }: Props) {
   const cam = useCamera();
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -35,6 +37,10 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
 
   const exercise = session.workout.exercises[session.exerciseIndex];
   const motionKey = exercise?.motionKey ?? "";
+  const autoTarget = cameraAutoTarget(exercise);
+  const exerciseKey = `${session.workout.id}:${session.exerciseIndex}:${exercise?.id}`;
+  const [autoExercise, setAutoExercise] = useState<string | null>(null);
+  const autoOn = autoTarget !== null && autoExercise === exerciseKey;
   const kickKind: KickKind | null =
     motionKey === "frontKick" || motionKey === "roundKick" ? motionKey : null;
   const boxingKeys: BoxingDrill[] = [
@@ -50,7 +56,7 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
   const pattern =
     kickKind || boxingDrill || nonRepTechnique.has(motionKey)
       ? null
-      : patternFor(motionKey) ?? patternFor(exercise?.id);
+      : v2PatternFor(motionKey);
   const supported = typeof window !== "undefined" && cameraSupported();
   const isOn = cam.status === "live" || cam.status === "loading" || cam.status === "starting";
   const live = cam.status === "live";
@@ -60,11 +66,17 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
 
   useEffect(() => {
     attachVideo(video.current);
+    setTrackingActive(false);
     return () => {
       attachVideo(null);
       stopCamera();
+      setTrackingActive(true);
     };
   }, []);
+
+  useEffect(() => {
+    setTrackingActive(session.running && session.phase === "work");
+  }, [session.running, session.phase]);
 
   // Capture the finished round BEFORE the set-index change resets its tracker.
   useEffect(() => {
@@ -83,7 +95,7 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
     setKick(null);
     setBox(null);
     if (cam.status === "live") setPattern(pattern);
-  }, [kickKind, boxingDrill, stance, motionKey, pattern, cam.status, session.setIndex]);
+  }, [kickKind, boxingDrill, stance, motionKey, pattern, cam.status, session.setIndex, session.workout.id, session.exerciseIndex]);
 
   useEffect(() => {
     const c = canvas.current;
@@ -128,6 +140,19 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
     if (!judge || !session.running || session.phase !== "work" || kickKind || boxingDrill) return;
     if (cam.metrics?.cue) onCue(cam.metrics.cue);
   }, [cam.metrics?.cue, judge, session.running, session.phase, kickKind, boxingDrill, onCue]);
+
+  useEffect(() => {
+    const metrics = cam.metrics;
+    // A changed set resets the shared analyzer before this effect. Reject
+    // snapshots from an older render and never complete unsupported movements.
+    if (!autoOn || autoTarget === null || !judge || !session.running ||
+        session.phase !== "work" || pattern !== "curl" || cam.pattern !== pattern ||
+        !metrics || metricsSnapshot() !== metrics || metrics.confidence < 0.85 ||
+        metrics.phase !== "top" || metrics.verifiedReps !== autoTarget ||
+        metrics.reps !== autoTarget) return;
+    if (exercise && session.setResults[exercise.id]?.[session.setIndex]?.reps != null) return;
+    onAutoComplete(session.workout.id, session.exerciseIndex, session.setIndex, autoTarget);
+  }, [autoOn, autoTarget, judge, session, pattern, cam.pattern, cam.metrics, exercise, onAutoComplete]);
 
   const reps = boxingDrill ? (box?.leadPunches ?? 0) + (box?.rearPunches ?? 0) :
     kickKind ? kick?.reps ?? 0 : cam.metrics?.reps ?? 0;
@@ -180,7 +205,7 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
                 <ScanEye className="mx-auto mb-3 size-9 text-cyan-300" />
                 <p className="text-xl font-black">Coach-eye tracking</p>
                 <p className="mt-2 text-sm text-white/60">
-                  Stand where the camera can see your whole body. Your video stays on this device.
+                  Adjust the camera so it can see the joints needed for this exercise. Your video stays on this device.
                 </p>
               </>
             )}
@@ -203,12 +228,14 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="truncate text-[11px] font-black uppercase text-cyan-200">
-                {cam.calibrating ? "Camera setup" : canReport ? "Live tracking" : "Reposition camera"}
+                {cam.calibrating ? "Camera setup" : !session.running || session.phase !== "work" ? "Tracking paused" : canReport ? "Live tracking" : "Reposition camera"}
               </p>
               <p className="text-[10px] leading-snug text-white/75">
                 {cam.calibrating || !cam.calibration.ready
                   ? cam.calibration.prompt
-                  : canReport
+                  : !session.running || session.phase !== "work"
+                    ? "Counting resumes during the active set."
+                    : canReport
                     ? boxingDrill && box
                       ? `${box.leadPunches} lead · ${box.rearPunches} rear · ${box.combinations} 1–2 combos · ${box.stance}`
                       : `${reps} reps · ${Math.round(confidence * 100)}% visibility`
@@ -239,7 +266,17 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
               Start tracking
             </button>
           )}
-          {manual && canReport && exercise?.category === "strength" && (
+          {autoTarget !== null && live && !cam.calibrating && (
+            <button
+              type="button"
+              aria-pressed={autoOn}
+              onClick={() => setAutoExercise(autoOn ? null : exerciseKey)}
+              className="mt-2 min-h-9 w-full rounded-lg border border-cyan-300/50 bg-black/80 text-[10px] font-bold text-cyan-200"
+            >
+              {autoOn ? "Auto-finish on" : "Enable auto-finish"} · {autoTarget} full reps
+            </button>
+          )}
+          {manual && canReport && session.running && session.phase === "work" && reps > 0 && exercise?.category === "strength" && (
             <button
               type="button"
               onClick={() => onRepCapture(reps)}

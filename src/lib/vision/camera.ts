@@ -119,6 +119,7 @@ let hands: {
 } | null = null;
 let raf = 0;
 let analyzer: MoveAnalyzer | null = null;
+let trackingActive = true;
 const reader = new GestureReader();
 let onGesture: ((g: GestureId) => void) | null = null;
 let onCue: ((cue: string, m: MoveMetrics) => void) | null = null;
@@ -260,7 +261,20 @@ function calibrate(lm: LM[] | null): Calibration {
             ? "It's a bit dark — add some light in front of you."
             : "Perfect. I can see you.";
 
-  const ready = head && upper && lower && farEnough && upright && bright;
+  // Upper-body geometry is independent of posture: standing, seated, or bench.
+  const upperOnly = cam.pattern !== null && ["curl", "row", "press", "raise", "punch"].includes(cam.pattern);
+  if (upperOnly) {
+    const required = cam.pattern === "raise" ? [11, 12, 13, 14, 23, 24] : [11, 12, 13, 14, 15, 16];
+    const armsVisible = required.every((i) => v(lm[i]) >= 0.65 &&
+      Number.isFinite(lm[i]?.x) && Number.isFinite(lm[i]?.y) &&
+      lm[i].x >= 0 && lm[i].x <= 1 && lm[i].y >= 0 && lm[i].y <= 1);
+    const ready = upper && armsVisible && bright;
+    return { bodyVisible: head && upper, upperVisible: upper, lowerVisible: lower,
+      farEnough: armsVisible, upright, bright, ready,
+      prompt: ready ? "Upper-body joints visible. Standing, seated or bench tracking." : "Adjust the camera to show shoulders, working arms and any required torso joints." };
+  }
+  const fullBodyVisible = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].every((i) => v(lm[i]) >= 0.65 && Number.isFinite(lm[i]?.x) && Number.isFinite(lm[i]?.y) && lm[i].x >= 0 && lm[i].x <= 1 && lm[i].y >= 0 && lm[i].y <= 1);
+  const ready = head && upper && lower && fullBodyVisible && farEnough && upright && bright;
   return {
     bodyVisible: head && upper,
     upperVisible: upper,
@@ -269,7 +283,7 @@ function calibrate(lm: LM[] | null): Calibration {
     upright,
     bright,
     ready,
-    prompt,
+    prompt: ready ? prompt : "Adjust camera framing to show the whole body, including hips, knees and ankles.",
   };
 }
 
@@ -421,6 +435,16 @@ export function setPattern(pattern: PatternId | null) {
   set({ pattern, metrics: pattern ? emptyMetrics(pattern) : null });
 }
 
+/** Pause counting without stopping the camera or losing finished reps. */
+export function setTrackingActive(active: boolean) {
+  if (trackingActive === active) return;
+  trackingActive = active;
+  if (!active) {
+    analyzer?.suspend();
+    if (cam.metrics) set({ metrics: { ...cam.metrics, confidence: 0, phase: "idle", cue: null } });
+  }
+}
+
 /** Start a fresh rep count (called at the start of each set). */
 export function resetReps() {
   if (cam.pattern) setPattern(cam.pattern);
@@ -471,7 +495,9 @@ function loop() {
       fpsAt = now;
     }
     const cal = calibrate(lm);
-    const metrics = analyzer ? analyzer.push(lm, wall) : null;
+    const metrics = analyzer && trackingActive && !cam.calibrating && cal.ready
+      ? analyzer.push(lm, wall) : null;
+    if (!metrics) analyzer?.suspend();
     set({ landmarks: lm, calibration: cal, metrics });
     if (metrics?.cue && !cam.calibrating) onCue?.(metrics.cue, metrics);
   }

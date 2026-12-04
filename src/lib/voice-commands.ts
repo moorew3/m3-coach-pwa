@@ -13,6 +13,8 @@ import { isCoachSpeaking } from "@/lib/coach-voice";
 import { FLEX_NAME } from "@/lib/coach-persona";
 import { recordedCoachSpeechActive } from "@/v2/recorded-coach-player";
 import { coachReplySpeechActive } from "@/v2/coach-reply-speech";
+import { liveFlexSpeaking } from "@/v2/live-flex-bridge";
+import { flexVoiceIntent } from "./flex-voice-intent";
 
 export type VoiceCommand =
   | "start"
@@ -218,6 +220,8 @@ let rec: Recognition | null = null;
 let handler: ((cmd: VoiceCommand, phrase: string) => void) | null = null;
 let conversationHandler: ((phrase: string) => void) | null = null;
 let wanted = false;
+let strictFlexCommands = false;
+export function setStrictFlexCommands(enabled: boolean) { strictFlexCommands = enabled; }
 let restartTimer: ReturnType<typeof setTimeout> | null = null;
 let resumeWatchInstalled = false;
 
@@ -294,15 +298,25 @@ export function startListening() {
   r.continuous = true;
   r.interimResults = false;
   r.onresult = (e) => {
+    if (rec !== r || !wanted) return;
     for (let n = e.resultIndex; n < e.results.length; n++) {
       const res = e.results[n];
       if (!res.isFinal) continue;
       const phrase = res[0].transcript.trim();
       // Do not let Flex answer his own audio. A deliberate "Flex..." address
       // is the exception so the athlete can interrupt him and take the turn.
-      if (isCoachSpeaking() || recordedCoachSpeechActive() || coachReplySpeechActive()) {
+      if (isCoachSpeaking() || recordedCoachSpeechActive() || coachReplySpeechActive() || liveFlexSpeaking()) {
         const directedToFlex = /^(?:hey\s+)?flex\b/i.test(phrase);
         if (!directedToFlex) continue;
+      }
+      if (strictFlexCommands) {
+        const intent = flexVoiceIntent(phrase);
+        if (intent.kind === "ignore") continue;
+        const cmd = intent.kind === "command" ? matchCommand(intent.text) : null;
+        set({ heard: phrase, lastCommand: cmd, error: null });
+        if (cmd && handler) handler(cmd, intent.text.toLowerCase());
+        else if (conversationHandler) conversationHandler(intent.text);
+        continue;
       }
       const ask = soundsLikeAQuestion(phrase) && soundsDirectedAtCoach(phrase);
       const cmd = ask ? null : matchCommand(phrase);

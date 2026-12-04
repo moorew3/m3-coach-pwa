@@ -18,6 +18,7 @@ export function CoachMotion({
   className = "",
   label,
   onLayerChange,
+  onPlaybackChange,
 }: {
   url: string;
   /** Compatibility with legacy callers; playback never substitutes a portrait. */
@@ -36,6 +37,7 @@ export function CoachMotion({
   label?: string;
   /** Compatibility/test hook. Direct playback always uses layer 0. */
   onLayerChange?: (layer: 0 | 1, reason: "loop" | "transition") => void;
+  onPlaybackChange?: (playing: boolean) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const previousCycle = useRef(cycleKey);
@@ -44,6 +46,12 @@ export function CoachMotion({
   const [isPlaying, setIsPlaying] = useState(false);
   const [retryAttempt, setRetryAttempt] = useState(0);
   const callbackRef = useRef(onLayerChange);
+  const playbackRef = useRef(onPlaybackChange);
+  playbackRef.current = onPlaybackChange;
+  useEffect(() => {
+    playbackRef.current?.(isPlaying && !failed);
+  }, [isPlaying, failed]);
+  useEffect(() => () => playbackRef.current?.(false), []);
   callbackRef.current = onLayerChange;
 
   useEffect(() => {
