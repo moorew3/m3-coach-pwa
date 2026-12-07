@@ -13,6 +13,7 @@ import { isCoachSpeaking } from "@/lib/coach-voice";
 import { FLEX_NAME } from "@/lib/coach-persona";
 import { recordedCoachSpeechActive } from "@/v2/recorded-coach-player";
 import { coachReplySpeechActive } from "@/v2/coach-reply-speech";
+import { liveFlexSpeaking } from "@/v2/live-flex-bridge";
 
 export type VoiceCommand =
   | "start"
@@ -294,13 +295,14 @@ export function startListening() {
   r.continuous = true;
   r.interimResults = false;
   r.onresult = (e) => {
+    if (rec !== r || !wanted) return;
     for (let n = e.resultIndex; n < e.results.length; n++) {
       const res = e.results[n];
       if (!res.isFinal) continue;
       const phrase = res[0].transcript.trim();
       // Do not let Flex answer his own audio. A deliberate "Flex..." address
       // is the exception so the athlete can interrupt him and take the turn.
-      if (isCoachSpeaking() || recordedCoachSpeechActive() || coachReplySpeechActive()) {
+      if (isCoachSpeaking() || recordedCoachSpeechActive() || coachReplySpeechActive() || liveFlexSpeaking()) {
         const directedToFlex = /^(?:hey\s+)?flex\b/i.test(phrase);
         if (!directedToFlex) continue;
       }
@@ -314,10 +316,16 @@ export function startListening() {
     }
   };
   r.onerror = (e) => {
+    if (rec !== r || !wanted) return;
     const err = e?.error ?? "unknown";
-    if (err === "not-allowed" || err === "service-not-allowed") {
+    if (err === "not-allowed" || err === "service-not-allowed" || err === "audio-capture") {
+      // Release a failed instance immediately so an explicit retry uses a fresh recognizer.
       wanted = false;
-      set({ listening: false, error: "Microphone access was blocked for this site. Enable microphone permission and tap listening once." });
+      rec = null;
+      try { r.abort(); } catch { /* browser may already have ended */ }
+      set({ listening: false, error: err === "audio-capture"
+        ? "No microphone was available. Check your input device and enable listening again."
+        : "Microphone access was blocked for this site. Enable microphone permission and tap listening once." });
     } else if (err !== "no-speech" && err !== "aborted") {
       set({ error: `Listening error: ${err}` });
     }
