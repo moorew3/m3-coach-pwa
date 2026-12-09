@@ -1,0 +1,16 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { prepareScenario } from "./flex-scenario.mjs";
+const h="a".repeat(64),v="b".repeat(64),w="c".repeat(64),m="d".repeat(64);
+const locked={avatarSha256:h,voiceSha256:v,workflowSha256:w,ownerApproved:true,recoveryCleared:true,standardCleared:false,catalog:[{name:"seated hammer curl",aliases:["hammer curl"],reviewed:true,recoveryApproved:true,leftLegUnloaded:true,motionSha256:m},{name:"push-up",reviewed:true,recoveryApproved:false,leftLegUnloaded:false,motionSha256:m}]};
+const req={exercise:"hammer curl",reps:12,mode:"recovery",camera:"side"};
+test("known movement",()=>assert.equal(prepareScenario(req,locked).state,"prepared"));
+test("identity cannot be overridden in request",()=>assert.equal(prepareScenario({...req,avatarSha256:"evil"},locked).identity.avatarSha256,h));
+test("voice cannot be overridden in request",()=>assert.equal(prepareScenario({...req,voiceSha256:"evil"},locked).identity.voiceSha256,v));
+test("new movement needs review",()=>assert.equal(prepareScenario({...req,exercise:"unreviewed"},locked).state,"review_required"));
+test("leg loading blocked",()=>assert.equal(prepareScenario({...req,exercise:"push-up"},locked).state,"blocked"));
+test("standard mode needs clearance",()=>assert.equal(prepareScenario({...req,mode:"standard"},locked).state,"blocked"));
+test("missing manifest blocked",()=>assert.equal(prepareScenario(req,{}).state,"blocked"));
+test("no renderer authorized",()=>assert.equal(prepareScenario(req,locked).renderAuthorized,false));
+test("invalid repetitions rejected",()=>assert.throws(()=>prepareScenario({...req,reps:0},locked)));
+test("recovery clearance required",()=>assert.equal(prepareScenario(req,{...locked,recoveryCleared:false}).state,"blocked"));
