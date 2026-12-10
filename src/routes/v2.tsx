@@ -1186,6 +1186,7 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
+              <a href="/program" className="mt-3 flex min-h-11 items-center justify-center rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100">My physique goal and training program</a>
               {session.workout.exercises.some((item) => !approvedCoachMedia(item) && !recoveredMotionFor(item)) && (
                 <p role="status" className="mt-2 text-xs text-amber-200">
                   Moving demos still missing: {session.workout.exercises
