@@ -851,10 +851,16 @@ function V2Coach() {
             )}
             {showCoach && !realTimeRigReady && !stageMedia && (
               <div
-                className="absolute inset-0 bg-[#070c12]"
+                className="absolute inset-x-0 top-[100px] bottom-[130px] grid place-items-center bg-[#070c12] p-5"
                 data-testid="motion-pending-stage"
                 aria-label={`Approved motion pending for ${exercise?.name ?? "movement"}`}
-              />
+              >
+                <div className="max-w-sm rounded-2xl border border-white/15 bg-black/45 p-4 text-center">
+                  <p className="text-sm font-black text-cyan-200">Demonstration awaiting review</p>
+                  <p className="mt-2 text-xs text-white/70">Flex can explain the prescribed exercise, but a verified matching video is not available. Do not copy an unrelated movement.</p>
+                  {exercise?.cues[0] && <p className="mt-3 text-xs text-white/90">{exercise.cues[0]}</p>}
+                </div>
+              </div>
             )}
             {glasses && !realTimeRigReady && (
               <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_center,#142630,#05090d_65%)]">
@@ -958,7 +964,7 @@ function V2Coach() {
             <section className="rounded-3xl border border-white/10 bg-white/[.035] p-3">
               <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/35 p-2">
                 <div className="flex items-center gap-2">
-                  <img src={COACH_REFERENCE} alt="Approved M3 coach" className="size-11 rounded-xl border border-cyan-300/25 object-cover object-top" />
+                  <img src={COACH_REFERENCE} alt="Flex, your approved personal coach" className="size-14 rounded-xl border border-cyan-300/25 object-cover object-top" />
                   {athletePortrait && (
                     <img src={athletePortrait} alt="Your approved athlete avatar" className="size-11 rounded-xl border border-white/20 object-cover object-top" />
                   )}
