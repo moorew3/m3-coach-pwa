@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Check, Glasses } from "lucide-react";
 import { useState } from "react";
+import { PhysiqueGoal } from "@/components/PhysiqueGoal";
 import {
   SESSIONS,
   TOTAL_DAYS,
@@ -84,6 +85,8 @@ function Program() {
       >
         Choose activity or build a workout
       </button>
+
+      <PhysiqueGoal />
 
       <div className="mt-4 grid grid-cols-3 gap-2">
         {SESSIONS.map((s) => (
