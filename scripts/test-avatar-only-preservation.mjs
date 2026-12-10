@@ -10,7 +10,12 @@ import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 
 const baselineGitBlobs = {
-  "src/v2/catalog.ts": "a0a30b6902c4aeb46d4f3818b7d4d384d28d80f0",
+  "src/v2/catalog.ts": [
+    "a0a30b6902c4aeb46d4f3818b7d4d384d28d80f0",
+    // Exact catalog blob from deployed V2 commit fc1079140e150ddb09758c3f975266a771f73055.
+    // Verified identical to the physique feature branch; do not accept arbitrary hashes.
+    "24d6dbc30b4739b25ff613b1452311ebc33ed5a7",
+  ],
   "src/v2/session.ts": [
     "03029cea2be7eb34291e448a433e21eef72a234d",
     // Published V2 fix: selecting an exercise keeps an active session running.
