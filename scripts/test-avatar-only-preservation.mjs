@@ -10,7 +10,12 @@ import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 
 const baselineGitBlobs = {
-  "src/v2/catalog.ts": "a0a30b6902c4aeb46d4f3818b7d4d384d28d80f0",
+  "src/v2/catalog.ts": [
+    "a0a30b6902c4aeb46d4f3818b7d4d384d28d80f0",
+    // Exact deployed V2 baseline fc107914: existing captain’s-chair variant
+    // correction (name/equipment/cues only; sets, reps, timing unchanged).
+    "24d6dbc30b4739b25ff613b1452311ebc33ed5a7",
+  ],
   "src/v2/session.ts": [
     "03029cea2be7eb34291e448a433e21eef72a234d",
     // Published V2 fix: selecting an exercise keeps an active session running.
