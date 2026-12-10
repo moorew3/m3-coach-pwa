@@ -219,7 +219,7 @@ let rec: Recognition | null = null;
 let handler: ((cmd: VoiceCommand, phrase: string) => void) | null = null;
 let conversationHandler: ((phrase: string) => void) | null = null;
 let wanted = false;
-let restartTimer: ReturnType<typeof setTimeout> | null = null;
+let restartTimer: number | null = null;
 let resumeWatchInstalled = false;
 
 function scheduleRestart() {
@@ -354,7 +354,7 @@ export function startListening() {
 
 export function stopListening() {
   wanted = false;
-  if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+  if (restartTimer !== null) { if (typeof window !== "undefined") window.clearTimeout(restartTimer); restartTimer = null; }
   if (resumeWatchInstalled) {
     document.removeEventListener("visibilitychange", onWorkoutVisible);
     window.removeEventListener("focus", onWorkoutVisible);

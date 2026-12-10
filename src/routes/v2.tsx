@@ -105,9 +105,8 @@ function V2Coach() {
     catch { /* session-only; do not block training */ }
   }, []);
   const [voiceOn, setVoiceOn] = useState(true);
-  // The actual moving full-body coach is the workout's primary trainer.
-  // Keep the D-ID speaking-head window optional so it cannot obscure form,
-  // steps or equipment. The provider/voice remains mounted in either mode.
+  // Coaching and demonstration are separate roles. Keep the previous rig mode available.
+  const [splitCoachDemo, setSplitCoachDemo] = useState(true);
   const [showTalkingFace, setShowTalkingFace] = useState(false);
   const voiceControl = useVoiceControl();
   const [liveCue, setLiveCue] = useState<string | null>(null);
@@ -721,7 +720,9 @@ function V2Coach() {
   const videoRate = session.phase === "work" && isFighterMovement && exercise?.seconds === 40
     ? exercise.motionKey === "boxingCombination" ? 1.017 : 1.05
     : 1;
-  const realTimeRigReady = (showCoach || glasses) && hasApprovedRealTimeCoach(exercise?.motionKey);
+  // Prefer existing audited video demonstrations over procedural motion in split mode.
+  // Do not remove the original rig or change first-person/glasses behavior.
+  const realTimeRigReady = (glasses || (showCoach && !splitCoachDemo)) && hasApprovedRealTimeCoach(exercise?.motionKey);
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
     speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking,
@@ -843,17 +844,23 @@ function V2Coach() {
                 className="absolute inset-x-0 top-[90px] bottom-[124px] w-full lg:top-[72px] lg:bottom-[118px]"
                 label={
                   stageUsesRecovered
-                    ? `Motion demo of ${exercise?.name ?? "movement"}`
-                    : `Approved coach demonstrating ${exercise?.name ?? "movement"}`
+                    ? `Independent exercise demonstrator: ${exercise?.name ?? "movement"}`
+                    : `Approved exercise video: ${exercise?.name ?? "movement"}`
                 }
               />
             )}
             {showCoach && !realTimeRigReady && !stageMedia && (
               <div
-                className="absolute inset-0 bg-[#070c12]"
+                className="absolute inset-x-0 top-[100px] bottom-[130px] grid place-items-center bg-[#070c12] p-5"
                 data-testid="motion-pending-stage"
                 aria-label={`Approved motion pending for ${exercise?.name ?? "movement"}`}
-              />
+              >
+                <div className="max-w-sm rounded-2xl border border-white/15 bg-black/45 p-4 text-center">
+                  <p className="text-sm font-black text-cyan-200">Demonstration awaiting review</p>
+                  <p className="mt-2 text-xs text-white/70">Flex can explain the prescribed exercise, but a verified matching video is not available. Do not copy an unrelated movement.</p>
+                  {exercise?.cues[0] && <p className="mt-3 text-xs text-white/90">{exercise.cues[0]}</p>}
+                </div>
+              </div>
             )}
             {glasses && !realTimeRigReady && (
               <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_center,#142630,#05090d_65%)]">
@@ -886,7 +893,7 @@ function V2Coach() {
             <div className="pointer-events-none absolute inset-x-0 top-0 z-[4] p-3">
               <div className="max-w-[min(80%,450px)] rounded-xl bg-black/60 p-3 backdrop-blur-sm">
                 <p className="text-[10px] font-black uppercase tracking-[.22em] text-cyan-300">
-                  {viewpoint.label} · {session.phase}
+                  {splitCoachDemo && showCoach ? "Flex coaching · Exercise demo" : viewpoint.label} · {session.phase}
                 </p>
                 <h2 className="mt-1 text-xl font-black uppercase leading-tight sm:text-2xl">
                   {stageTitle}
@@ -957,7 +964,7 @@ function V2Coach() {
             <section className="rounded-3xl border border-white/10 bg-white/[.035] p-3">
               <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/35 p-2">
                 <div className="flex items-center gap-2">
-                  <img src={COACH_REFERENCE} alt="Approved M3 coach" className="size-11 rounded-xl border border-cyan-300/25 object-cover object-top" />
+                  <img src={COACH_REFERENCE} alt="Flex, your approved personal coach" className="size-14 rounded-xl border border-cyan-300/25 object-cover object-top" />
                   {athletePortrait && (
                     <img src={athletePortrait} alt="Your approved athlete avatar" className="size-11 rounded-xl border border-white/20 object-cover object-top" />
                   )}
@@ -1038,8 +1045,11 @@ function V2Coach() {
 
             {showCoach && (
               <section className="rounded-3xl border border-cyan-300/20 bg-cyan-300/[.04] p-3">
-                <p className="text-[10px] font-black uppercase tracking-[.18em] text-cyan-200">Full-body trainer display</p>
-                <p className="mt-1 text-xs leading-relaxed text-white/65">Exercise demonstrations fill the stage. Marcus continues coaching either way.</p>
+                <p className="text-[10px] font-black uppercase tracking-[.18em] text-cyan-200">Flex · Personal coach</p>
+                <p className="mt-1 text-xs leading-relaxed text-white/65">Flex explains, motivates and guides the session. Audited videos demonstrate the exercises. Existing approved clips are preserved; missing videos are never replaced with unrelated movements.</p>
+                <button type="button" aria-pressed={splitCoachDemo} onClick={() => setSplitCoachDemo((value) => !value)} className={`mt-3 min-h-11 w-full rounded-xl border px-3 text-xs font-black ${splitCoachDemo ? "border-cyan-300 bg-cyan-300/15 text-cyan-100" : "border-white/15 bg-black/40 text-white/80"}`}>
+                  {splitCoachDemo ? "Video demonstrations · active (switch to original rig)" : "Original rig · active (switch to video demonstrations)"}
+                </button>
                 <button
                   type="button"
                   aria-pressed={showTalkingFace}
@@ -1211,7 +1221,7 @@ function V2Coach() {
                       {approved ? (
                         <Check className="size-4 shrink-0 text-emerald-300" />
                       ) : recovered ? (
-                        <span className="shrink-0 rounded-full bg-amber-300/10 px-2 py-1 text-[9px] font-black text-amber-200">Motion demo</span>
+                        <span className="shrink-0 rounded-full bg-amber-300/10 px-2 py-1 text-[9px] font-black text-amber-200">Independent demo</span>
                       ) : (
                         <span className="shrink-0 rounded-full border border-white/10 px-2 py-1 text-[9px] font-black text-white/45">Motion pending</span>
                       )}
