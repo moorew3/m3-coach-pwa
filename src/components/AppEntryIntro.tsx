@@ -39,7 +39,8 @@ type Phase = "arrive" | "reveal" | "ask" | "declined";
 const isSecondary = (pathname: string) =>
   pathname.startsWith("/display") ||
   pathname.startsWith("/glasses") ||
-  pathname.startsWith("/presentation");
+  pathname.startsWith("/presentation") ||
+  pathname === "/program" || pathname === "/nutrition" || pathname === "/progress";
 
 /** Atmospheric footsteps only — synthesised, no asset, never implies motion on screen. */
 function playFootsteps() {
