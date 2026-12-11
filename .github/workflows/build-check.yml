@@ -41,5 +41,8 @@ jobs:
       - name: Session demo review safety and matching regression
         run: node scripts/test-session-demo-preview.mjs
 
+      - name: Adaptive personal session regression
+        run: node scripts/test-adaptive-goal-session.mjs
+
       - name: 3D asset builder syntax
         run: python3 -m py_compile scripts/assemble-coach-glb.py
