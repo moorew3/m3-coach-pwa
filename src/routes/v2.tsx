@@ -106,6 +106,7 @@ function V2Coach() {
   const [showOpening, setShowOpening] = useState(false);
   const [showGoal, setShowGoal] = useState(false);
   const [openingStarting, setOpeningStarting] = useState(false);
+  const openingAttempt = useRef(0);
   const [athletePortrait, setAthletePortrait] = useState<string | null>(null);
   const [athleteError, setAthleteError] = useState<string | null>(null);
   const athletePicker = useRef<HTMLInputElement>(null);
@@ -708,13 +709,23 @@ function V2Coach() {
     dispatch({ type: "start" });
   };
 
+  const skipOpening = () => {
+    openingAttempt.current += 1;
+    stopMarcusCue();
+    stopDetailedExerciseSpeech();
+    setOpeningStarting(false);
+    dismissOpening();
+  };
+
   const startFromOpening = async () => {
     if (openingStarting) return;
     if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) { setLiveCue("Review your saved movement permissions before starting."); return; }
     setOpeningStarting(true);
     setVoiceError(null);
-    // Start Workout is the only opening-scene exit and also unlocks audio.
+    // A Skip tap cancels an in-flight intro, including its pending start.
+    const attempt = ++openingAttempt.current;
     const started = await playMarcusCue("intro", true);
+    if (attempt !== openingAttempt.current) return;
     if (started) setVoiceOn(true);
     else if (!speakDetailedExercise(`${FLEX_NAME} is ready. Starting your workout.`)) {
       setVoiceOn(false);
@@ -1400,6 +1411,7 @@ function V2Coach() {
           athletePortrait={athletePortrait}
           onChooseAthlete={() => athletePicker.current?.click()}
           onStart={() => void startFromOpening()}
+          onSkip={skipOpening}
         />
       )}
     </main>
