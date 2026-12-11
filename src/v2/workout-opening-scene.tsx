@@ -21,10 +21,12 @@ export function WorkoutOpeningScene({
   starting?: boolean;
 }) {
   const [revealed, setRevealed] = useState(false);
+  const [skipVisible, setSkipVisible] = useState(false);
 
   useEffect(() => {
     const reveal = window.setTimeout(() => setRevealed(true), 60);
-    return () => window.clearTimeout(reveal);
+    const skipTimer = window.setTimeout(() => setSkipVisible(true), 3000);
+    return () => { window.clearTimeout(reveal); window.clearTimeout(skipTimer); };
   }, []);
 
   return (
@@ -56,7 +58,7 @@ export function WorkoutOpeningScene({
               Your approved athlete. Flex beside you. One uninterrupted session.
             </p>
           </div>
-          <button type="button" data-testid="v2-skip-intro" onClick={onSkip} className="min-h-12 shrink-0 rounded-xl border border-white/40 bg-black/75 px-4 text-sm font-bold text-white">Skip intro</button>
+          {skipVisible && <button type="button" data-testid="v2-skip-intro" onClick={onSkip} className="min-h-12 shrink-0 rounded-xl border border-white/40 bg-black/75 px-4 text-sm font-bold text-white">Skip intro</button>}
         </div>
 
         <div
