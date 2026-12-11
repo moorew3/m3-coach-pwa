@@ -81,6 +81,7 @@ export function AppEntryGate({ children }: { children: ReactNode }) {
   // never flashes behind the gate on a cold open.
   const [open, setOpen] = useState(!secondary);
   const [phase, setPhase] = useState<Phase>("arrive");
+  const [skipVisible, setSkipVisible] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -88,6 +89,12 @@ export function AppEntryGate({ children }: { children: ReactNode }) {
   }, [secondary]);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  useEffect(() => {
+    if (!open) return;
+    const skipTimer = window.setTimeout(() => setSkipVisible(true), 3000);
+    return () => window.clearTimeout(skipTimer);
+  }, [open]);
 
   if (!open) return <>{children}</>;
 
@@ -196,7 +203,7 @@ export function AppEntryGate({ children }: { children: ReactNode }) {
         </Button>
       )}
 
-      <Button type="button" data-testid="app-entry-skip" onClick={skipIntro} className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-20 min-h-12 rounded-xl border border-white/40 bg-black/80 px-5 text-sm font-bold text-white hover:bg-black">Skip intro</Button>
+      {skipVisible && <Button type="button" data-testid="app-entry-skip" onClick={skipIntro} className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-20 min-h-12 rounded-xl border border-white/40 bg-black/80 px-5 text-sm font-bold text-white hover:bg-black">Skip intro</Button>}
 
       {(phase === "reveal" || phase === "ask") && (
         <div
