@@ -10,19 +10,23 @@ import { FLEX_NAME } from "@/lib/coach-persona";
 export function WorkoutOpeningScene({
   athletePortrait,
   onStart,
+  onSkip,
   onChooseAthlete,
   starting = false,
 }: {
   athletePortrait: string | null;
   onStart: () => void;
+  onSkip: () => void;
   onChooseAthlete: () => void;
   starting?: boolean;
 }) {
   const [revealed, setRevealed] = useState(false);
+  const [skipVisible, setSkipVisible] = useState(false);
 
   useEffect(() => {
     const reveal = window.setTimeout(() => setRevealed(true), 60);
-    return () => window.clearTimeout(reveal);
+    const skipTimer = window.setTimeout(() => setSkipVisible(true), 3000);
+    return () => { window.clearTimeout(reveal); window.clearTimeout(skipTimer); };
   }, []);
 
   return (
@@ -54,6 +58,7 @@ export function WorkoutOpeningScene({
               Your approved athlete. Flex beside you. One uninterrupted session.
             </p>
           </div>
+          {skipVisible && <button type="button" data-testid="v2-skip-intro" onClick={onSkip} className="min-h-12 shrink-0 rounded-xl border border-white/40 bg-black/75 px-4 text-sm font-bold text-white">Skip intro</button>}
         </div>
 
         <div
@@ -105,7 +110,7 @@ export function WorkoutOpeningScene({
               Discipline builds freedom
             </p>
             <p className="mt-1 text-[11px] text-white/55">
-              This screen stays here until you press Start Workout.
+              Start your workout, or skip the intro to review your session.
             </p>
           </div>
           <button
