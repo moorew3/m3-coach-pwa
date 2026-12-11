@@ -31,7 +31,7 @@ import {
 } from "@/v2/recorded-coach-player";
 import { speakDetailedExercise, speakDetailedExerciseWhenReady, stopDetailedExerciseSpeech } from "@/v2/detailed-exercise-speech";
 import { playFridayPremiumCue, preloadFridayPremiumCue, stopFridayPremiumCue, hasFridayPremiumCue } from "@/v2/friday-premium-voice";
-import { playMarcusTrainer, stopMarcusTrainer } from "@/v2/marcus-trainer-audio";
+import { hasMarcusTrainer, playMarcusTrainer, stopMarcusTrainer } from "@/v2/marcus-trainer-audio";
 import { canSpeakCoachReply, coachReplySpeaking, speakCoachReply, stopCoachReply, subscribeCoachReplySpeech } from "@/v2/coach-reply-speech";
 import { V2TrainingCamera } from "@/v2/training-camera";
 import { M3GymRenderer } from "@/v2/renderer";
@@ -344,6 +344,7 @@ function V2Coach() {
     if (lastDirectedCue.current === eventKey) return;
     lastDirectedCue.current = eventKey;
     // A new movement must not inherit the previous movement's spoken cue.
+    stopMarcusTrainer();
     stopMarcusCue();
     stopFridayPremiumCue();
     stopDetailedExerciseSpeech();
@@ -373,7 +374,7 @@ function V2Coach() {
         let cancelled = false;
         const announce = async () => {
           const started = session.phase === "work"
-            ? await playMarcusTrainer(exercise.motionKey)
+            ? await playMarcusTrainer(exercise.motionKey, session.setIndex === 0 ? "full" : session.setIndex % 2 === 1 ? "movement" : "breathing")
             : session.phase === "transition"
               ? await playMarcusTrainer(exercise.motionKey, "name")
               : await speakDetailedExerciseWhenReady(message);
@@ -383,6 +384,7 @@ function V2Coach() {
         void announce();
         return () => {
           cancelled = true;
+          stopMarcusTrainer();
           stopFridayPremiumCue();
           stopDetailedExerciseSpeech();
           stopMarcusCue();
@@ -442,6 +444,8 @@ function V2Coach() {
           setLiveCue("Workout resumed.");
           return;
         case "pause":
+          stopMarcusTrainer();
+          interruptLiveFlex();
           stopCoachReply();
           stopMarcusCue();
           stopFridayPremiumCue();
@@ -648,6 +652,7 @@ function V2Coach() {
   const toggleVoice = async () => {
     if (voiceOn) {
       stopCoachReply();
+      stopMarcusTrainer();
       stopMarcusCue();
       stopDetailedExerciseSpeech();
       stopFridayPremiumCue();
@@ -676,6 +681,9 @@ function V2Coach() {
 
   const toggleWorkout = () => {
     if (session.running) {
+      stopMarcusTrainer();
+      stopCoachReply();
+      interruptLiveFlex();
       stopMarcusCue();
       stopFridayPremiumCue();
       stopDetailedExerciseSpeech();
@@ -734,7 +742,7 @@ function V2Coach() {
   const realTimeRigReady = (glasses || (showCoach && !splitCoachDemo)) && hasApprovedRealTimeCoach(exercise?.motionKey);
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
-    speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking,
+    speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking || replySpeaking,
     demonstrating: Boolean(stageMedia && videoPlaying),
     listening: voiceControl.listening,
   });
@@ -807,7 +815,7 @@ function V2Coach() {
           data-flex-presence={flexPresence}
           className="mt-2 flex min-h-10 items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/35 px-3 text-xs"
         >
-          <span className="font-black text-cyan-200">{FLEX_PRESENCE_LABEL[flexPresence]}</span>
+          <span className="font-black text-cyan-200">{splitCoachDemo && flexPresence === "demonstrating" ? "Flex · Coaching" : FLEX_PRESENCE_LABEL[flexPresence]}</span>
           <span className="text-white/50">Voice · {FLEX_VOICE_NAME}</span>
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-300/25 bg-cyan-300/[.07] px-4 py-3">
@@ -1102,15 +1110,17 @@ function V2Coach() {
                 {voiceOn ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}
                 {voiceOn ? `${FLEX_NAME} voice on · ${FLEX_VOICE_NAME}` : `Enable ${FLEX_NAME} voice`}
               </button>
-              {hasFridayPremiumCue(exercise?.motionKey) && (
+              {(hasMarcusTrainer(exercise?.motionKey) || hasFridayPremiumCue(exercise?.motionKey)) && (
                 <button
                   type="button"
                   disabled={!voiceOn || !["ready", "work"].includes(session.phase)}
                   onClick={() => {
                     stopMarcusCue();
+                    stopMarcusTrainer();
                     stopFridayPremiumCue();
                     stopDetailedExerciseSpeech();
-                    void playFridayPremiumCue(exercise?.motionKey).then((started) => {
+                    const playback = hasMarcusTrainer(exercise?.motionKey) ? playMarcusTrainer(exercise?.motionKey) : playFridayPremiumCue(exercise?.motionKey);
+                    void playback.then((started) => {
                       setVoiceError(started ? null : "Exercise coaching could not play. Tap Replay exercise coaching to retry.");
                     });
                   }}
