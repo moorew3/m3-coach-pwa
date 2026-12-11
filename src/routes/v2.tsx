@@ -1046,6 +1046,7 @@ function V2Coach() {
             {showCoach && (
               <section className="rounded-3xl border border-cyan-300/20 bg-cyan-300/[.04] p-3">
                 <p className="text-[10px] font-black uppercase tracking-[.18em] text-cyan-200">Flex · Personal coach</p>
+                <a href="/demo-library" className="mt-3 flex min-h-11 items-center justify-center rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-xs font-black text-cyan-100">Browse 57 cinematic-style video previews</a>
                 <p className="mt-1 text-xs leading-relaxed text-white/65">Flex explains, motivates and guides the session. Audited videos demonstrate the exercises. Existing approved clips are preserved; missing videos are never replaced with unrelated movements.</p>
                 <button type="button" aria-pressed={splitCoachDemo} onClick={() => setSplitCoachDemo((value) => !value)} className={`mt-3 min-h-11 w-full rounded-xl border px-3 text-xs font-black ${splitCoachDemo ? "border-cyan-300 bg-cyan-300/15 text-cyan-100" : "border-white/15 bg-black/40 text-white/80"}`}>
                   {splitCoachDemo ? "Video demonstrations · active (switch to original rig)" : "Original rig · active (switch to video demonstrations)"}
