@@ -24,7 +24,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { COACH_REFERENCE } from "@/data/coach-identity";
-import { speak } from "@/lib/coach-voice";
+import { speak, stopSpeech, dropPending } from "@/lib/coach-voice";
 import { introSeen, markIntroSeen } from "@/lib/session-intro";
 import { useApp } from "@/lib/store";
 
@@ -110,6 +110,14 @@ export function AppEntryGate({ children }: { children: ReactNode }) {
     if (pathname !== "/") void navigate({ to: "/" });
   };
 
+  const skipIntro = () => {
+    window.clearTimeout(timer.current);
+    stopSpeech();
+    dropPending();
+    markIntroSeen();
+    setOpen(false);
+  };
+
   const accept = () => {
     speak("Let's go.", voiceOn, { tone: "urgent" });
     enterApp();
@@ -187,6 +195,8 @@ export function AppEntryGate({ children }: { children: ReactNode }) {
           </span>
         </Button>
       )}
+
+      <Button type="button" data-testid="app-entry-skip" onClick={skipIntro} className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-20 min-h-12 rounded-xl border border-white/40 bg-black/80 px-5 text-sm font-bold text-white hover:bg-black">Skip intro</Button>
 
       {(phase === "reveal" || phase === "ask") && (
         <div
