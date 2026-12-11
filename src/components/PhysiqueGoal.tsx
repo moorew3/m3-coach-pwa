@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { recommendGoalWorkouts } from "@/v2/physique-recommendations";
+import { useApp } from "@/lib/store";
+import { nutritionCoachSnapshot } from "@/lib/nutrition-coach";
 
 const KEY = "m3-flex:physique-goal:v1";
 const AREAS = ["Chest", "Shoulders", "Back", "Arms", "Core", "Thighs", "Calves"] as const;
@@ -21,18 +24,24 @@ function parseGoal(raw: string | null): Goal {
   };
 }
 
-export function PhysiqueGoal() {
+export function PhysiqueGoal({ onLoadWorkout, canLoad = true }: { onLoadWorkout?: (id: string) => void; canLoad?: boolean } = {}) {
   const [goal, setGoal] = useState<Goal>(EMPTY);
+  const [savedGoal, setSavedGoal] = useState<Goal>(EMPTY);
+  const [dirty, setDirty] = useState(false);
+  const app = useApp();
+  const nutrition = nutritionCoachSnapshot(app);
+  const recommendations = recommendGoalWorkouts(savedGoal);
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
   useEffect(() => {
-    try { setGoal(parseGoal(window.localStorage.getItem(KEY))); }
+    try { const saved = parseGoal(window.localStorage.getItem(KEY)); setGoal(saved); setSavedGoal(saved); }
     catch { setStatus("Saved goal could not be read. You can enter a new one."); }
     setReady(true);
   }, []);
   function patch(next: Partial<Goal>) {
     setGoal((previous) => ({ ...previous, ...next }));
+    setDirty(true);
     setStatus("Unsaved changes.");
   }
   function save() {
@@ -45,6 +54,8 @@ export function PhysiqueGoal() {
       const normalized = { ...goal, weight: goal.weight.trim(), bodyFat: goal.bodyFat.trim() };
       window.localStorage.setItem(KEY, JSON.stringify(normalized));
       setGoal(normalized);
+      setSavedGoal(normalized);
+      setDirty(false);
       setStatus("Goal saved on this device.");
     }
     catch { setStatus("Device storage is unavailable or full. Your changes are not saved."); }
@@ -108,10 +119,18 @@ export function PhysiqueGoal() {
         <h3 className="font-bold">Training direction</h3>
         <p className="mt-1">{goal.priorities.length ? "Priorities: " + goal.priorities.join(", ") + "." : "Choose the muscle groups you want to develop."} Three nonconsecutive strength days with recovery between sessions are a starting structure. Track reps, loads, measurements and nutrition trends before changing the plan.</p>
         <p className="mt-2">{goal.clearance === "restricted" ? "Use only medically approved movements. Defer lower-body loading, rowing, standing boxing and other restricted movements. This setting does not make existing workouts safe or automatically filter their exercises." : "Reintroduce lower-body work gradually within your clinician's specific limits. Stop if symptoms worsen."}</p>
-        <p className="mt-2 text-xs text-muted-foreground">These are guidance preferences only. Your existing workout prescriptions and logs are unchanged.</p>
+        <p className="mt-2 text-xs text-muted-foreground">Recommendations use your saved muscle priorities and current clearance. Your existing workout prescriptions and logs are unchanged.</p>
       </div>
       <button type="button" disabled={!ready || loading} onClick={save} className="tap-target w-full rounded-xl bg-primary text-sm font-bold uppercase text-primary-foreground disabled:opacity-40">Save physique goal</button>
       {status && <p role="status" className="text-sm">{status}</p>}
+      <div data-testid="goal-recommendations" className="space-y-2 rounded-xl bg-elevated p-3 text-sm">
+        <h3 className="font-bold">Flex recommendations</h3>
+        {dirty && <p>Save your changes to refresh the recommendations.</p>}
+        {savedGoal.clearance === "restricted" ? <p>Training recommendations are paused while activity is restricted. Ask your clinician which specific supported exercises you may perform; do not select cleared simply to unlock a workout.</p> : recommendations.length === 0 ? <p>Save at least one muscle priority to see matching workouts.</p> : <><p>Choose up to three nonconsecutive training days. Review the whole session and your clinician’s specific limits before starting.</p>{recommendations.map(item => <div key={item.id} className="rounded-xl border border-border p-2"><p className="font-bold">{item.title}</p><p>{item.reason}</p>{onLoadWorkout && <button type="button" disabled={!canLoad || dirty} className="mt-2 rounded-lg border border-primary px-3 py-2 text-primary disabled:opacity-40" onClick={() => onLoadWorkout(item.id)}>Load workout for review</button>}</div>)}</>}
+        {!canLoad && <p>Finish or preserve your current session before loading another.</p>}
+        {!onLoadWorkout && <Link to="/v2" className="block font-bold text-primary underline">Open Flex to choose a recommendation</Link>}
+      </div>
+      <div className="rounded-xl bg-elevated p-3 text-sm"><h3 className="font-bold">Nutrition and recovery check</h3><p>{nutrition.headline}. {nutrition.detail}</p><p className="mt-2">Current targets: {app.targets.trainingCal} training-day / {app.targets.restCal} rest-day calories; {app.targets.protein} g protein. Review these against your logged trend and recovery needs before adjusting. Flex does not automatically cut calories from an image or goal weight.</p></div>
       <div className="grid grid-cols-2 gap-2">
         <Link to="/nutrition" className="tap-target flex items-center justify-center rounded-xl bg-elevated text-sm font-bold">Nutrition targets</Link>
         <Link to="/progress" className="tap-target flex items-center justify-center rounded-xl bg-elevated text-sm font-bold">Progress tracking</Link>
