@@ -5,6 +5,7 @@ import {
   RotateCcw, SkipForward, UserRound, Volume2, VolumeX,
 } from "lucide-react";
 import { CoachMotion } from "@/components/CoachMotion";
+import { PhysiqueGoal } from "@/components/PhysiqueGoal";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
 import { askLiveCoach } from "@/lib/coach-talk";
@@ -95,6 +96,7 @@ function V2Coach() {
   const [session, dispatch] = useReducer(v2SessionReducer, workout, createV2Session);
   const [hydrated, setHydrated] = useState(false);
   const [showOpening, setShowOpening] = useState(false);
+  const [showGoal, setShowGoal] = useState(false);
   const [openingStarting, setOpeningStarting] = useState(false);
   const [athletePortrait, setAthletePortrait] = useState<string | null>(null);
   const [athleteError, setAthleteError] = useState<string | null>(null);
@@ -819,6 +821,18 @@ function V2Coach() {
             Load today's FULL workout
           </button>
         </div>
+        <div className="mt-3 rounded-2xl border border-cyan-300/25 bg-[#111820] p-3">
+          <button type="button" aria-expanded={showGoal} onClick={() => setShowGoal(v => !v)} className="min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-left text-sm font-bold text-cyan-100">{showGoal ? "Close physique goals" : "My physique goal & recommended workouts"}</button>
+          {showGoal && <PhysiqueGoal canLoad={hydrated && !session.running && (session.phase === "complete" || (session.phase === "ready" && session.elapsedSeconds === 0 && session.completedSetIds.length === 0))} onLoadWorkout={id => {
+            if (!hydrated || session.running || (session.phase !== "complete" && (session.phase !== "ready" || session.elapsedSeconds > 0 || session.completedSetIds.length > 0))) return;
+            const next = V2_WORKOUTS.find(w => w.id === id);
+            if (!next) return;
+            setWorkoutId(next.id);
+            dispatch({ type: "reset", workout: next });
+            setLiveCue("Recommended workout loaded for review. Check every movement and press Start only when ready.");
+            setShowGoal(false);
+          }} />}
+        </div>
         {athleteError && (
           <p role="alert" className="mt-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100">
             {athleteError}
@@ -1197,7 +1211,7 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
-              <a href="/program" className="mt-3 flex min-h-11 items-center justify-center rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100">My physique goal and training program</a>
+              <button type="button" onClick={() => { setShowGoal(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100">My physique goal and training program</button>
               {session.workout.exercises.some((item) => !approvedCoachMedia(item) && !recoveredMotionFor(item)) && (
                 <p role="status" className="mt-2 text-xs text-amber-200">
                   Moving demos still missing: {session.workout.exercises

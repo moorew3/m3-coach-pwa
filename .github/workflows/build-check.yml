@@ -35,5 +35,8 @@ jobs:
       - name: Preserve original workouts during avatar correction
         run: node scripts/test-avatar-only-preservation.mjs
 
+      - name: Physique recommendation regression
+        run: node scripts/test-physique-recommendations.mjs
+
       - name: 3D asset builder syntax
         run: python3 -m py_compile scripts/assemble-coach-glb.py

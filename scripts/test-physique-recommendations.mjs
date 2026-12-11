@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import ts from "typescript";
+const source = await readFile("src/v2/physique-recommendations.ts", "utf8");
+const js = ts.transpileModule(source, {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const { recommendGoalWorkouts } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+const catalog = await readFile("src/v2/catalog.ts","utf8");
+const ids = (priorities, clearance="cleared") => recommendGoalWorkouts({priorities,clearance}).map(w=>w.id);
+assert.deepEqual(ids(["Thighs","Chest"],"restricted"),[]);
+assert.deepEqual(ids([], "cleared"),[]);
+assert.deepEqual(ids(["Chest"]),["push-arms"]);
+assert.deepEqual(ids(["Calves"]),["legs"]);
+assert.deepEqual(ids(["Core"]),["cardio-core"]);
+assert.equal(ids(["Chest","Arms","Shoulders"])[0],"push-arms");
+assert.equal(ids(["Back","Arms","Shoulders"])[0],"pull-arms");
+for (const id of ids(["Chest","Shoulders","Back","Arms","Core","Thighs","Calves"])) assert.ok(catalog.includes('id: "' + id + '"'),"recommendation must reference a real workout");
+console.log("PASS: 8 physique recommendation checks, including restriction gate and catalog references.");
