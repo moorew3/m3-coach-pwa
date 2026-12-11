@@ -10,11 +10,13 @@ import { FLEX_NAME } from "@/lib/coach-persona";
 export function WorkoutOpeningScene({
   athletePortrait,
   onStart,
+  onSkip,
   onChooseAthlete,
   starting = false,
 }: {
   athletePortrait: string | null;
   onStart: () => void;
+  onSkip: () => void;
   onChooseAthlete: () => void;
   starting?: boolean;
 }) {
@@ -54,6 +56,7 @@ export function WorkoutOpeningScene({
               Your approved athlete. Flex beside you. One uninterrupted session.
             </p>
           </div>
+          <button type="button" data-testid="v2-skip-intro" onClick={onSkip} className="min-h-12 shrink-0 rounded-xl border border-white/40 bg-black/75 px-4 text-sm font-bold text-white">Skip intro</button>
         </div>
 
         <div
@@ -105,7 +108,7 @@ export function WorkoutOpeningScene({
               Discipline builds freedom
             </p>
             <p className="mt-1 text-[11px] text-white/55">
-              This screen stays here until you press Start Workout.
+              Start your workout, or skip the intro to review your session.
             </p>
           </div>
           <button
