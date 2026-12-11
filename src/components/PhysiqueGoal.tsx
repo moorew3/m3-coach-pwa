@@ -7,6 +7,7 @@ import { useApp } from "@/lib/store";
 import { nutritionCoachSnapshot } from "@/lib/nutrition-coach";
 
 export const PHYSIQUE_GOAL_KEY = "m3-flex:physique-goal:v1";
+export const PHYSIQUE_GOAL_CHANGED = "m3-flex:goal-changed";
 const AREAS = ["Chest", "Shoulders", "Back", "Arms", "Core", "Thighs", "Calves"] as const;
 type Area = (typeof AREAS)[number];
 type Goal = { weight: string; bodyFat: string; priorities: Area[]; clearance: "restricted" | "cleared"; image: string; approvedMovements: string[] };
@@ -64,6 +65,7 @@ export function PhysiqueGoal({ onLoadWorkout, onLoadAdaptive, canLoad = true }: 
       window.localStorage.setItem(PHYSIQUE_GOAL_KEY, JSON.stringify(normalized));
       setGoal(normalized);
       setSavedGoal(normalized);
+      window.dispatchEvent(new Event(PHYSIQUE_GOAL_CHANGED));
       setDirty(false);
       setStatus("Goal saved on this device.");
     }
@@ -124,11 +126,11 @@ export function PhysiqueGoal({ onLoadWorkout, onLoadAdaptive, canLoad = true }: 
           <option value="cleared">Cleared by my treating clinician</option>
         </select>
       </label>
-      {goal.clearance === "restricted" && <fieldset disabled={!ready || !canLoad} className="space-y-2 rounded-xl border border-border p-3"><legend className="font-bold">Individual clinician-approved movements</legend><p className="text-xs">Select only movements your treating clinician specifically permitted, including the exact seated or supported setup, transfers, resistance and injured-leg position. A video may show a different setup; do not follow it if it conflicts with your restrictions.</p>{supportedMovementOptions.map(item=><label key={item.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={goal.approvedMovements.includes(item.id)} onChange={e=>patch({approvedMovements:e.target.checked?[...goal.approvedMovements,item.id]:goal.approvedMovements.filter(id=>id!==item.id)})}/>{item.name}</label>)}</fieldset>}
+      {goal.clearance === "restricted" && <fieldset disabled={!ready} className="space-y-2 rounded-xl border border-border p-3"><legend className="font-bold">Individual clinician-approved movements</legend><p className="text-xs">Select only movements your treating clinician specifically permitted, including the exact seated or supported setup, transfers, resistance and injured-leg position. A video may show a different setup; do not follow it if it conflicts with your restrictions.</p>{supportedMovementOptions.map(item=><label key={item.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={goal.approvedMovements.includes(item.id)} onChange={e=>patch({approvedMovements:e.target.checked?[...goal.approvedMovements,item.id]:goal.approvedMovements.filter(id=>id!==item.id)})}/>{item.name}</label>)}</fieldset>}
       <div className="rounded-xl bg-elevated p-3 text-sm">
         <h3 className="font-bold">Training direction</h3>
         <p className="mt-1">{goal.priorities.length ? "Priorities: " + goal.priorities.join(", ") + "." : "Choose the muscle groups you want to develop."} Three nonconsecutive strength days with recovery between sessions are a starting structure. Track reps, loads, measurements and nutrition trends before changing the plan.</p>
-        <p className="mt-2">{goal.clearance === "restricted" ? "Use only medically approved movements. Defer lower-body loading, rowing, standing boxing and other restricted movements. This setting does not make existing workouts safe or automatically filter their exercises." : "Reintroduce lower-body work gradually within your clinician's specific limits. Stop if symptoms worsen."}</p>
+        <p className="mt-2">{goal.clearance === "restricted" ? "Use only medically approved movements. Defer lower-body loading, rowing, standing boxing and other restricted movements. The original workouts are unchanged; the personalized-session generator uses only individually approved supported movements." : "Reintroduce lower-body work gradually within your clinician's specific limits. Stop if symptoms worsen."}</p>
         <p className="mt-2 text-xs text-muted-foreground">Recommendations use your saved muscle priorities and current clearance. Your existing workout prescriptions and logs are unchanged.</p>
       </div>
       <button type="button" disabled={!ready || loading} onClick={save} className="tap-target w-full rounded-xl bg-primary text-sm font-bold uppercase text-primary-foreground disabled:opacity-40">Save physique goal</button>
