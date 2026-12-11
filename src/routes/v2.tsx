@@ -5,7 +5,8 @@ import {
   RotateCcw, SkipForward, UserRound, Volume2, VolumeX,
 } from "lucide-react";
 import { CoachMotion } from "@/components/CoachMotion";
-import { PhysiqueGoal } from "@/components/PhysiqueGoal";
+import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY } from "@/components/PhysiqueGoal";
+import { restoreGoalSession } from "@/v2/adaptive-goal-session";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
 import { askLiveCoach } from "@/lib/coach-talk";
@@ -90,12 +91,17 @@ function V2Coach() {
   // New sessions open the ORIGINAL plan for today, not the shortened V2 showcase.
   // Paused older sessions are still restored below and can be resumed safely.
   const [workoutId, setWorkoutId] = useState(() => originalWorkoutForToday().id);
-  const workout = useMemo(
-    () => ALL_V2_WORKOUTS.find((w) => w.id === workoutId) ?? originalWorkoutForToday(),
-    [workoutId],
-  );
-  const [session, dispatch] = useReducer(v2SessionReducer, workout, createV2Session);
+  const [session, dispatch] = useReducer(v2SessionReducer, originalWorkoutForToday(), createV2Session);
+  const workout = session.workout;
   const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    const pauseIfPermissionsChanged = (event: StorageEvent) => {
+      if (event.key !== PHYSIQUE_GOAL_KEY && event.key !== null) return;
+      if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) dispatch({type:"pause"});
+    };
+    window.addEventListener("storage", pauseIfPermissionsChanged);
+    return () => window.removeEventListener("storage", pauseIfPermissionsChanged);
+  }, [session.workout.id]);
   const [showOpening, setShowOpening] = useState(false);
   const [showGoal, setShowGoal] = useState(false);
   const [openingStarting, setOpeningStarting] = useState(false);
@@ -180,7 +186,7 @@ function V2Coach() {
           workoutId?: string;
           session?: Partial<V2Session>;
         };
-        const savedWorkout = ALL_V2_WORKOUTS.find((item) => item.id === saved.workoutId);
+        const savedWorkout = ALL_V2_WORKOUTS.find((item) => item.id === saved.workoutId) ?? (saved.workoutId ? restoreGoalSession(saved.workoutId, {clearance:"cleared",priorities:[]}) : undefined);
         const s = saved.session;
         // Never let yesterday's phone snapshot override today's prescribed
         // workout. Version 1 had no date stamp, so it is intentionally not
@@ -440,6 +446,7 @@ function V2Coach() {
       switch (command) {
         case "start":
         case "resume":
+          if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) { setLiveCue("Review your saved movement permissions before starting."); return; }
           dispatch({ type: "start" });
           setLiveCue("Workout resumed.");
           return;
@@ -691,6 +698,7 @@ function V2Coach() {
       return;
     }
 
+    if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) { setLiveCue("Personalized session no longer matches your saved movement permissions. Review your goal settings before starting."); return; }
     // A Start/Resume tap is a browser-approved user gesture. Use it to keep
     // coach audio unlocked across Coach, Shadow, Manual and Glasses scenes.
     unlockRecordedCoachAudio();
@@ -701,6 +709,7 @@ function V2Coach() {
 
   const startFromOpening = async () => {
     if (openingStarting) return;
+    if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) { setLiveCue("Review your saved movement permissions before starting."); return; }
     setOpeningStarting(true);
     setVoiceError(null);
     // Start Workout is the only opening-scene exit and also unlocks audio.
@@ -838,7 +847,15 @@ function V2Coach() {
         </div>
         <div className="mt-3 rounded-2xl border border-cyan-300/25 bg-[#111820] p-3">
           <button type="button" aria-expanded={showGoal} onClick={() => setShowGoal(v => !v)} className="min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-left text-sm font-bold text-cyan-100">{showGoal ? "Close physique goals" : "My physique goal & recommended workouts"}</button>
-          {showGoal && <PhysiqueGoal canLoad={hydrated && !session.running && (session.phase === "complete" || (session.phase === "ready" && session.elapsedSeconds === 0 && session.completedSetIds.length === 0))} onLoadWorkout={id => {
+          {showGoal && <PhysiqueGoal onLoadAdaptive={next => {
+            if (!hydrated || session.running || (session.phase !== "complete" && (session.phase !== "ready" || session.elapsedSeconds > 0 || session.completedSetIds.length > 0))) return;
+            const validated = restoreGoalSession(next.id, readSavedPhysiqueGoal());
+            if (!validated) { setLiveCue("Save valid movement permissions before loading a personalized session."); return; }
+            setWorkoutId(validated.id);
+            dispatch({ type:"reset", workout:validated });
+            setLiveCue("Personalized session loaded for review. Verify setup, restrictions and loads before Start.");
+            setShowGoal(false);
+          }} canLoad={hydrated && !session.running && (session.phase === "complete" || (session.phase === "ready" && session.elapsedSeconds === 0 && session.completedSetIds.length === 0))} onLoadWorkout={id => {
             if (!hydrated || session.running || (session.phase !== "complete" && (session.phase !== "ready" || session.elapsedSeconds > 0 || session.completedSetIds.length > 0))) return;
             const next = V2_WORKOUTS.find(w => w.id === id);
             if (!next) return;
@@ -1221,6 +1238,7 @@ function V2Coach() {
                 <select
                   value={workoutId}
                   onChange={(event) => {
+                    if (event.target.value === session.workout.id) return;
                     const nextWorkout = ALL_V2_WORKOUTS.find((w) => w.id === event.target.value) ??
                       originalWorkoutForToday();
                     setWorkoutId(nextWorkout.id);
@@ -1229,6 +1247,7 @@ function V2Coach() {
                   }}
                   className="mt-2 min-h-12 w-full rounded-xl border border-white/10 bg-[#111920] px-3 text-sm font-bold text-white"
                 >
+                  {workout.id.startsWith("goal-v1:") && <option value={workout.id}>{workout.title} · {workout.exercises.length} exercises</option>}
                   {ALL_V2_WORKOUTS.map((item) => (
                     <option key={item.id} value={item.id}>{item.title} · {item.exercises.length} exercises</option>
                   ))}
