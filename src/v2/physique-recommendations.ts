@@ -6,6 +6,7 @@ type Recommendation = { id: string; title: string; reason: string };
 const options: (Recommendation & { areas: GoalArea[] })[] = [
   { id: "push-arms", title: "Push + Arm Finisher", areas: ["Chest","Shoulders","Arms"], reason: "Chest, delts and triceps." },
   { id: "pull-arms", title: "Pull + Arm Finisher", areas: ["Back","Shoulders","Arms"], reason: "Back, rear delts and biceps." },
+  { id: "cardio-core", title: "Cardio / Shadow Boxing + Core", areas: ["Core"], reason: "Core and conditioning; includes standing activity and must fit your clearance." },
   { id: "legs", title: "Legs", areas: ["Thighs","Calves"], reason: "Lower-body development; check equipment and clinician limits." },
   { id: "weak-point-pump", title: "Optional Weak Point Pump", areas: ["Shoulders","Arms","Back"], reason: "Additional upper-body isolation, if recovered." },
 ];
