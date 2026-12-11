@@ -5,7 +5,7 @@ import {
   RotateCcw, SkipForward, UserRound, Volume2, VolumeX,
 } from "lucide-react";
 import { CoachMotion } from "@/components/CoachMotion";
-import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY } from "@/components/PhysiqueGoal";
+import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY, PHYSIQUE_GOAL_CHANGED } from "@/components/PhysiqueGoal";
 import { restoreGoalSession } from "@/v2/adaptive-goal-session";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
@@ -95,12 +95,13 @@ function V2Coach() {
   const workout = session.workout;
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
-    const pauseIfPermissionsChanged = (event: StorageEvent) => {
-      if (event.key !== PHYSIQUE_GOAL_KEY && event.key !== null) return;
+    const pauseIfPermissionsChanged = (event: Event) => {
+      if (event instanceof StorageEvent && event.key !== PHYSIQUE_GOAL_KEY && event.key !== null) return;
       if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) dispatch({type:"pause"});
     };
     window.addEventListener("storage", pauseIfPermissionsChanged);
-    return () => window.removeEventListener("storage", pauseIfPermissionsChanged);
+    window.addEventListener(PHYSIQUE_GOAL_CHANGED, pauseIfPermissionsChanged);
+    return () => { window.removeEventListener("storage", pauseIfPermissionsChanged); window.removeEventListener(PHYSIQUE_GOAL_CHANGED, pauseIfPermissionsChanged); };
   }, [session.workout.id]);
   const [showOpening, setShowOpening] = useState(false);
   const [showGoal, setShowGoal] = useState(false);
