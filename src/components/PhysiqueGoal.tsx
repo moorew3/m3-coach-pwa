@@ -9,7 +9,9 @@ const EMPTY: Goal = { weight: "", bodyFat: "", priorities: [], clearance: "restr
 
 function parseGoal(raw: string | null): Goal {
   if (!raw) return EMPTY;
-  const parsed = JSON.parse(raw) as Partial<Goal>;
+  const value: unknown = JSON.parse(raw);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return EMPTY;
+  const parsed = value as Partial<Goal>;
   return {
     weight: typeof parsed.weight === "string" ? parsed.weight : "",
     bodyFat: typeof parsed.bodyFat === "string" ? parsed.bodyFat : "",
@@ -39,7 +41,12 @@ export function PhysiqueGoal() {
       setStatus("Enter a positive target weight and a body-fat percentage between 0 and 100, or leave them blank.");
       return;
     }
-    try { window.localStorage.setItem(KEY, JSON.stringify(goal)); setStatus("Goal saved on this device."); }
+    try {
+      const normalized = { ...goal, weight: goal.weight.trim(), bodyFat: goal.bodyFat.trim() };
+      window.localStorage.setItem(KEY, JSON.stringify(normalized));
+      setGoal(normalized);
+      setStatus("Goal saved on this device.");
+    }
     catch { setStatus("Device storage is unavailable or full. Your changes are not saved."); }
   }
   async function readImage(file: File) {
