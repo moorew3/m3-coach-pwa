@@ -8,7 +8,7 @@ import { CoachMotion } from "@/components/CoachMotion";
 import { PhysiqueGoal } from "@/components/PhysiqueGoal";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
-import { askLiveCoach } from "@/lib/coach-talk";
+import { localCoachReply } from "@/v2/local-coach";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { useCoachSpeaking } from "@/lib/coach-voice";
 import { metricsSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
@@ -41,7 +41,6 @@ import { LiveFlexProvider } from "@/v2/live-flex-provider";
 import {
   interruptLiveFlex,
   liveFlexSpeaking,
-  speakThroughLiveFlex,
   subscribeLiveFlexSpeaking,
 } from "@/v2/live-flex-bridge";
 import { readAthletePortrait, saveAthletePortrait } from "@/v2/athlete-portrait";
@@ -594,6 +593,9 @@ function V2Coach() {
         reps: currentResult?.reps ? String(currentResult.reps) : undefined,
         next: next?.name,
         dialogue: dialogueBefore,
+        cues: exercise?.cues,
+        restSeconds: exercise?.restSeconds,
+        remainingSeconds: session.phaseSecondsLeft,
         camera: {
           active: Boolean((metrics && metrics.confidence >= 0.55) || boxerReliable),
           confidence: boxerReliable ? boxer!.confidence : metrics?.confidence,
@@ -608,7 +610,7 @@ function V2Coach() {
       setLastCoachAnswer(null);
       setFlexThinking(true);
       setLiveCue(`${FLEX_NAME} is thinking…`);
-      void askLiveCoach(phrase, context)
+      void Promise.resolve(localCoachReply(phrase, context))
         .then(async (reply) => {
           const observed = boxerReliable && boxer
             ? boxer.lastCorrection ||
@@ -628,9 +630,8 @@ function V2Coach() {
           // speaking state so the UI can transition Thinking → Speaking.
           setFlexThinking(false);
           if (voiceOn) {
-            const spokenByLiveFlex = await speakThroughLiveFlex(line);
-            const spokenByDevice = !spokenByLiveFlex && speakCoachReply(line);
-            setVoiceError(spokenByLiveFlex || spokenByDevice ? null :
+            const spokenByDevice = speakCoachReply(line, true);
+            setVoiceError(spokenByDevice ? null :
               "Reply shown as text because this browser could not play speech.");
           }
         })
@@ -646,7 +647,7 @@ function V2Coach() {
   }, [
     session.exerciseIndex, session.workout, session.phase,
     session.setIndex, exercise?.id, exercise?.motionKey,
-    exercise?.name, exercise?.sets, exercise?.reps, targetWeight, voiceOn,
+    exercise?.name, exercise?.sets, exercise?.reps, targetWeight, voiceOn, session.phaseSecondsLeft,
   ]);
 
   const toggleVoice = async () => {
@@ -1130,7 +1131,7 @@ function V2Coach() {
                 </button>
               )}
               <p className="mt-2 text-[11px] text-white/45">
-                Marcus's approved recordings teach the workout. Live conversational replies use the device's available speech voice until synchronized Marcus is connected.
+                Flex uses approved Marcus workout recordings. Local coaching questions do not call a paid AI service. Replies use an available on-device English voice or appear as text; they are not synchronized Marcus speech.
               </p>
               {(flexThinking || lastCoachAnswer) && (
                 <div data-testid="flex-conversation-reply" aria-live="polite"
@@ -1143,7 +1144,7 @@ function V2Coach() {
                     {flexThinking ? "Preparing your answer…" : lastCoachAnswer}
                   </p>
                   {!flexThinking && lastCoachAnswer && voiceOn && (
-                    <button type="button" onClick={() => void speakCoachReply(lastCoachAnswer)}
+                    <button type="button" onClick={() => void speakCoachReply(lastCoachAnswer, true)}
                       aria-label="Replay Flex answer"
                       className="mt-3 min-h-10 rounded-lg border border-cyan-300/25 px-3 text-xs font-bold text-cyan-100">
                       Replay answer aloud
@@ -1198,7 +1199,7 @@ function V2Coach() {
                 <input
                   value={flexQuestion}
                   onChange={(event) => setFlexQuestion(event.target.value)}
-                  placeholder="Ask Flex anything about this workout…"
+                  placeholder="Ask Flex about reps, form, rest or the next exercise…"
                   aria-label="Ask Flex"
                   className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-3 text-xs text-white outline-none placeholder:text-white/35 focus:border-cyan-300/50"
                 />
@@ -1211,7 +1212,7 @@ function V2Coach() {
                 </button>
               </form>
               <p className="mt-1 text-[10px] leading-relaxed text-white/35">
-                Typed questions use the same Flex workout context and conversation memory as hands-free voice.
+                Typed questions and recognized voice questions share this local workout context. Local replies cover common training questions, not unrestricted AI conversation.
               </p>
             </section>
 
