@@ -21,6 +21,7 @@ import { V2_VIEWPOINTS, V2_WORKOUTS, viewpointFor } from "@/v2/catalog";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
 import { approvedCoachMedia, nextApprovedCoachMedia } from "@/v2/approved-coach-media";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
+import { sessionDemoPreview } from "@/v2/session-demo-preview";
 import { playMarcusCue, preloadMarcusAudio, stopMarcusCue } from "@/v2/marcus-cue-audio";
 import {
   unlockRecordedCoachAudio,
@@ -30,7 +31,7 @@ import {
 } from "@/v2/recorded-coach-player";
 import { speakDetailedExercise, speakDetailedExerciseWhenReady, stopDetailedExerciseSpeech } from "@/v2/detailed-exercise-speech";
 import { playFridayPremiumCue, preloadFridayPremiumCue, stopFridayPremiumCue, hasFridayPremiumCue } from "@/v2/friday-premium-voice";
-import { playMarcusTrainer, stopMarcusTrainer } from "@/v2/marcus-trainer-audio";
+import { hasMarcusTrainer, playMarcusTrainer, stopMarcusTrainer } from "@/v2/marcus-trainer-audio";
 import { canSpeakCoachReply, coachReplySpeaking, speakCoachReply, stopCoachReply, subscribeCoachReplySpeech } from "@/v2/coach-reply-speech";
 import { V2TrainingCamera } from "@/v2/training-camera";
 import { M3GymRenderer } from "@/v2/renderer";
@@ -109,6 +110,8 @@ function V2Coach() {
   const [voiceOn, setVoiceOn] = useState(true);
   // Coaching and demonstration are separate roles. Keep the previous rig mode available.
   const [splitCoachDemo, setSplitCoachDemo] = useState(true);
+  const [preferIndependentDemo, setPreferIndependentDemo] = useState(false);
+  const [previewExerciseId, setPreviewExerciseId] = useState<string | null>(null);
   const [showTalkingFace, setShowTalkingFace] = useState(false);
   const voiceControl = useVoiceControl();
   const [liveCue, setLiveCue] = useState<string | null>(null);
@@ -260,7 +263,10 @@ function V2Coach() {
   const exercise = session.workout.exercises[session.exerciseIndex];
   const viewpoint = viewpointFor(session.mode);
   const media = approvedCoachMedia(exercise);
-  const recoveredMedia = media ? undefined : recoveredMotionFor(exercise);
+  const recoveredMedia = recoveredMotionFor(exercise);
+  const candidatePreview = sessionDemoPreview(exercise);
+  const previewOpen = !!candidatePreview && previewExerciseId === exercise?.id && !session.running;
+  useEffect(() => { setPreviewExerciseId(null); }, [session.workout.id, session.exerciseIndex, session.running]);
   const preload = nextApprovedCoachMedia(session.workout.exercises, session.exerciseIndex);
   useEffect(() => {
     if (!hydrated) return;
@@ -338,6 +344,7 @@ function V2Coach() {
     if (lastDirectedCue.current === eventKey) return;
     lastDirectedCue.current = eventKey;
     // A new movement must not inherit the previous movement's spoken cue.
+    stopMarcusTrainer();
     stopMarcusCue();
     stopFridayPremiumCue();
     stopDetailedExerciseSpeech();
@@ -367,7 +374,7 @@ function V2Coach() {
         let cancelled = false;
         const announce = async () => {
           const started = session.phase === "work"
-            ? await playMarcusTrainer(exercise.motionKey)
+            ? await playMarcusTrainer(exercise.motionKey, session.setIndex === 0 ? "full" : session.setIndex % 2 === 1 ? "movement" : "breathing")
             : session.phase === "transition"
               ? await playMarcusTrainer(exercise.motionKey, "name")
               : await speakDetailedExerciseWhenReady(message);
@@ -377,6 +384,7 @@ function V2Coach() {
         void announce();
         return () => {
           cancelled = true;
+          stopMarcusTrainer();
           stopFridayPremiumCue();
           stopDetailedExerciseSpeech();
           stopMarcusCue();
@@ -436,6 +444,8 @@ function V2Coach() {
           setLiveCue("Workout resumed.");
           return;
         case "pause":
+          stopMarcusTrainer();
+          interruptLiveFlex();
           stopCoachReply();
           stopMarcusCue();
           stopFridayPremiumCue();
@@ -642,6 +652,7 @@ function V2Coach() {
   const toggleVoice = async () => {
     if (voiceOn) {
       stopCoachReply();
+      stopMarcusTrainer();
       stopMarcusCue();
       stopDetailedExerciseSpeech();
       stopFridayPremiumCue();
@@ -670,6 +681,9 @@ function V2Coach() {
 
   const toggleWorkout = () => {
     if (session.running) {
+      stopMarcusTrainer();
+      stopCoachReply();
+      interruptLiveFlex();
       stopMarcusCue();
       stopFridayPremiumCue();
       stopDetailedExerciseSpeech();
@@ -709,9 +723,10 @@ function V2Coach() {
   const glasses = session.mode === "glasses";
   const isFighterMovement = exercise?.category === "boxing" || exercise?.category === "kickboxing";
   const guardClip = isFighterMovement ? coachMotionFor("guardReset") : undefined;
-  const stageMedia = session.phase === "rest" && guardClip ? guardClip : (media ?? recoveredMedia);
+  const selectedDemo = splitCoachDemo && preferIndependentDemo ? (recoveredMedia ?? media) : (media ?? recoveredMedia);
+  const stageMedia = session.phase === "rest" && guardClip ? guardClip : selectedDemo;
   const stableCoachFraming = exercise?.motionKey === "hamstringCurl";
-  const stageUsesRecovered = Boolean(!media && recoveredMedia && stageMedia === recoveredMedia);
+  const stageUsesRecovered = Boolean(recoveredMedia && stageMedia === recoveredMedia);
   const stagePreloadUrl = isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
@@ -727,7 +742,7 @@ function V2Coach() {
   const realTimeRigReady = (glasses || (showCoach && !splitCoachDemo)) && hasApprovedRealTimeCoach(exercise?.motionKey);
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
-    speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking,
+    speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking || replySpeaking,
     demonstrating: Boolean(stageMedia && videoPlaying),
     listening: voiceControl.listening,
   });
@@ -800,7 +815,7 @@ function V2Coach() {
           data-flex-presence={flexPresence}
           className="mt-2 flex min-h-10 items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/35 px-3 text-xs"
         >
-          <span className="font-black text-cyan-200">{FLEX_PRESENCE_LABEL[flexPresence]}</span>
+          <span className="font-black text-cyan-200">{splitCoachDemo && flexPresence === "demonstrating" ? "Flex · Coaching" : FLEX_PRESENCE_LABEL[flexPresence]}</span>
           <span className="text-white/50">Voice · {FLEX_VOICE_NAME}</span>
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-300/25 bg-cyan-300/[.07] px-4 py-3">
@@ -1060,7 +1075,14 @@ function V2Coach() {
             {showCoach && (
               <section className="rounded-3xl border border-cyan-300/20 bg-cyan-300/[.04] p-3">
                 <p className="text-[10px] font-black uppercase tracking-[.18em] text-cyan-200">Flex · Personal coach</p>
-                <a href="/demo-library" className="mt-3 flex min-h-11 items-center justify-center rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-xs font-black text-cyan-100">Browse 57 cinematic-style video previews</a>
+                <a href="/demo-library" target="_blank" rel="noopener noreferrer" className="mt-3 flex min-h-11 items-center justify-center rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-xs font-black text-cyan-100" onClick={(event) => { if (session.running) { event.preventDefault(); setLiveCue("Pause the workout before browsing the library."); } }}>Browse 57 cinematic-style video previews (new tab)</a>
+                {splitCoachDemo && recoveredMedia && media && <button type="button" aria-pressed={preferIndependentDemo} onClick={() => setPreferIndependentDemo(value=>!value)} disabled={session.running} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">{preferIndependentDemo ? "Use original approved Flex clip" : "Use existing independent movement demo"}</button>}
+                {candidatePreview && <div className="mt-3 rounded-xl border border-white/15 bg-black/30 p-3" data-testid="session-demo-review">
+                  <p className="text-xs font-bold text-cyan-100">Cinematic candidate · {candidatePreview.name}</p>
+                  <p className="mt-1 text-[11px] text-white/65">General exercise reference only. Not approved for technique, injury adaptations or prescribed training. Pause before viewing.</p>
+                  <button type="button" disabled={session.running} aria-expanded={previewOpen} onClick={() => {setPreviewExerciseId(previewOpen ? null : exercise.id);}} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">{previewOpen ? "Close candidate review" : "Preview matching candidate"}</button>
+                  {previewOpen && <video key={candidatePreview.slug} src={candidatePreview.url} controls muted playsInline loop preload="metadata" className="mt-2 aspect-video w-full rounded-lg bg-black object-contain" aria-label={candidatePreview.name + " review only"} />}
+                </div>}
                 <p className="mt-1 text-xs leading-relaxed text-white/65">Flex explains, motivates and guides the session. Audited videos demonstrate the exercises. Existing approved clips are preserved; missing videos are never replaced with unrelated movements.</p>
                 <button type="button" aria-pressed={splitCoachDemo} onClick={() => setSplitCoachDemo((value) => !value)} className={`mt-3 min-h-11 w-full rounded-xl border px-3 text-xs font-black ${splitCoachDemo ? "border-cyan-300 bg-cyan-300/15 text-cyan-100" : "border-white/15 bg-black/40 text-white/80"}`}>
                   {splitCoachDemo ? "Video demonstrations · active (switch to original rig)" : "Original rig · active (switch to video demonstrations)"}
@@ -1088,15 +1110,17 @@ function V2Coach() {
                 {voiceOn ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}
                 {voiceOn ? `${FLEX_NAME} voice on · ${FLEX_VOICE_NAME}` : `Enable ${FLEX_NAME} voice`}
               </button>
-              {hasFridayPremiumCue(exercise?.motionKey) && (
+              {(hasMarcusTrainer(exercise?.motionKey) || hasFridayPremiumCue(exercise?.motionKey)) && (
                 <button
                   type="button"
                   disabled={!voiceOn || !["ready", "work"].includes(session.phase)}
                   onClick={() => {
                     stopMarcusCue();
+                    stopMarcusTrainer();
                     stopFridayPremiumCue();
                     stopDetailedExerciseSpeech();
-                    void playFridayPremiumCue(exercise?.motionKey).then((started) => {
+                    const playback = hasMarcusTrainer(exercise?.motionKey) ? playMarcusTrainer(exercise?.motionKey) : playFridayPremiumCue(exercise?.motionKey);
+                    void playback.then((started) => {
                       setVoiceError(started ? null : "Exercise coaching could not play. Tap Replay exercise coaching to retry.");
                     });
                   }}
