@@ -44,5 +44,8 @@ jobs:
       - name: Adaptive personal session regression
         run: node scripts/test-adaptive-goal-session.mjs
 
+      - name: Local coaching cost and safety regression
+        run: node scripts/test-local-coach.mjs
+
       - name: 3D asset builder syntax
         run: python3 -m py_compile scripts/assemble-coach-glb.py
