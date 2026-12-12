@@ -275,6 +275,34 @@ function soundsDirectedAtCoach(phrase: string): boolean {
   return false;
 }
 
+/** Separate conversational questions from state-changing commands.
+ * A wake name is optional for deliberate standalone commands. Strip it before
+ * matching anchored commands, and do not mistake negation or room talk for an action.
+ */
+export function classifyRecognizedPhrase(phrase: string, coachAudioActive = false): { command: VoiceCommand | null; ask: boolean; phrase: string } | null {
+  const raw = phrase.trim();
+  const wake = /^(?:(?:hey|okay|ok)\s+)?flex\b[\s,.:!?-]*/i;
+  const addressed = wake.test(raw);
+  if (coachAudioActive && !addressed) return null;
+  const clean = raw.replace(wake, "").trim();
+  if (!clean) return null;
+  if (/\b(?:don't|do not|never|not yet|not now)\b/i.test(clean)) return null;
+  const question = soundsLikeAQuestion(clean);
+  const safety = /\b(?:hurts?|pain|numb(?:ness)?|dizz(?:y|iness)|faint(?:ing)?|can't breathe|cannot breathe)\b/i.test(clean);
+  if (question || safety || /^(?:say (?:that|it) again|what did you say)[.!?]*$/i.test(clean)) return {command:null,ask:true,phrase:clean};
+  let command = matchCommand(clean);
+  if (command === "pause" && !/^(?:pause(?: the workout)?|hold on|wait|stop(?: for a moment)?)[.!?]*$/i.test(clean)) command=null;
+  if (command === "start" && !/^(?:start(?: the workout)?|begin(?: the workout)?|let's go)[.!?]*$/i.test(clean)) command=null;
+  if (command === "resume" && !/^(?:resume(?: the workout)?|continue(?: the workout)?|keep going|go on)[.!?]*$/i.test(clean)) command=null;
+  if (command === "next" && !/^(?:next(?: exercise|step|set|move)?|move on)[.!?]*$/i.test(clean)) command=null;
+  if (command === "skip" && !/^skip(?: (?:this|the|current) (?:exercise|set|move)| (?:exercise|set|move))?[.!?]*$/i.test(clean)) command=null;
+  if (command === "repeat" && !/^repeat(?: (?:this|the|current) (?:exercise|set|move))?[.!?]*$/i.test(clean)) command=null;
+  if (command === "setWeight" && !/^(?:set|make|change|use|log)\b|^\d|^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/i.test(clean)) command=null;
+  if (command === "setReps" && !/^(?:i (?:got|did)|that was|log|make (?:it|that))\b|^\d|^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/i.test(clean)) command=null;
+  if (command) return {command,ask:false,phrase:clean};
+  return addressed || soundsDirectedAtCoach(clean) ? {command:null,ask:true,phrase:clean} : null;
+}
+
 export function startListening() {
   const C = Ctor();
   if (!C) {
@@ -300,19 +328,11 @@ export function startListening() {
       const res = e.results[n];
       if (!res.isFinal) continue;
       const phrase = res[0].transcript.trim();
-      // Do not let Flex answer his own audio. A deliberate "Flex..." address
-      // is the exception so the athlete can interrupt him and take the turn.
-      if (isCoachSpeaking() || recordedCoachSpeechActive() || coachReplySpeechActive() || liveFlexSpeaking()) {
-        const directedToFlex = /^(?:hey\s+)?flex\b/i.test(phrase);
-        if (!directedToFlex) continue;
-      }
-      const ask = soundsLikeAQuestion(phrase) && soundsDirectedAtCoach(phrase);
-      const cmd = ask ? null : matchCommand(phrase);
-      set({ heard: phrase, lastCommand: cmd, error: null });
-      if (ask && conversationHandler) conversationHandler(phrase);
-      else if (cmd && handler) handler(cmd, phrase.toLowerCase());
-      else if (!cmd && conversationHandler && soundsDirectedAtCoach(phrase))
-        conversationHandler(phrase);
+      const intent = classifyRecognizedPhrase(phrase, isCoachSpeaking() || recordedCoachSpeechActive() || coachReplySpeechActive() || liveFlexSpeaking());
+      if (!intent) continue;
+      set({ heard: phrase, lastCommand: intent.command, error: null });
+      if (intent.ask && conversationHandler) conversationHandler(intent.phrase);
+      else if (intent.command && handler) handler(intent.command, intent.phrase.toLowerCase());
     }
   };
   r.onerror = (e) => {
