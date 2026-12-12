@@ -654,6 +654,10 @@ function V2Coach() {
             if (result === "cancelled") return;
             if (result === "started") { setVoiceError(null); return; }
             setVoiceError(result === "unavailable" ? "No installed English speech voice was found. Your exact answer is above. Marcus exercise recordings are still available." : "Device speech did not start. Your answer is above; tap Replay answer aloud to retry.");
+            // Only replay existing, matching technique instruction; never imply a recording speaks a dynamic answer or safety warning.
+            if (/^(?:flex[, ]+)?(?:how do i (?:do|perform) (?:this|the exercise)|explain (?:this|the) exercise|show me (?:the technique|how to do this))[?.! ]*$/i.test(phrase.trim()) && hasMarcusTrainer(exercise?.motionKey)) {
+              void playMarcusTrainer(exercise?.motionKey).then(started => { if (started) setVoiceError("Playing the approved Marcus exercise instruction. Your exact answer is shown above."); });
+            }
           }
         })
         .finally(() => {
