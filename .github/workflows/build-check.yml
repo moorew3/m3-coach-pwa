@@ -50,5 +50,8 @@ jobs:
       - name: Six-exercise session limit regression
         run: node scripts/test-compact-sessions.mjs
 
+      - name: Flex reply audio lifecycle regression
+        run: node scripts/test-flex-reply-audio.mjs
+
       - name: 3D asset builder syntax
         run: python3 -m py_compile scripts/assemble-coach-glb.py

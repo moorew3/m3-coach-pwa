@@ -1,14 +1,13 @@
 /**
- * Free Android/browser speech output for live, non-pre-recorded answers.
- *
- * Marcus's approved recordings remain the primary workout cue voice. This
- * browser-native reply voice is explicitly a fallback, not a Marcus clone.
- * No API, subscription or provider credits are used here.
+ * Browser-native speech fallback. No paid inference or speech API calls.
+ * Recorded Marcus assets remain the approved coaching voice.
  */
 let replyUtterance: SpeechSynthesisUtterance | null = null;
 let replySpeaking = false;
+let pendingSpeech = false;
 let lastSpeechEnd = 0;
 let speechGeneration = 0;
+let cancelPending: (() => void) | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 
@@ -16,25 +15,22 @@ export function subscribeCoachReplySpeech(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-
-export function coachReplySpeaking() {
-  return replySpeaking;
-}
-
-/** Including the brief trailing recognition delay prevents self-interviewing. */
+export function coachReplySpeaking() { return replySpeaking; }
 export function coachReplySpeechActive() {
-  return replySpeaking || Date.now() - lastSpeechEnd < 850;
+  return pendingSpeech || replySpeaking || Date.now() - lastSpeechEnd < 850;
 }
-
 export function canSpeakCoachReply() {
   return typeof window !== "undefined" &&
     "speechSynthesis" in window &&
     typeof window.SpeechSynthesisUtterance === "function";
 }
-
 export function stopCoachReply() {
   speechGeneration += 1;
+  const cancel = cancelPending;
+  cancelPending = null;
+  cancel?.();
   replyUtterance = null;
+  pendingSpeech = false;
   if (replySpeaking) {
     replySpeaking = false;
     lastSpeechEnd = Date.now();
@@ -47,53 +43,100 @@ export function stopCoachReply() {
 
 function replyVoice(localOnly = false): SpeechSynthesisVoice | undefined {
   const voices = window.speechSynthesis.getVoices();
-  const english = voices.filter((voice) => /^en([-_]|$)/i.test(voice.lang) && (!localOnly || voice.localService));
-  // Prefer a lower-register installed English speaker, never assume
-  // the host's installed voice is Marcus or that a male voice is present.
-  return english.find((voice) =>
-    /(?:male|david|daniel|guy|ryan|george|matthew|aaron|james)/i.test(voice.name))
-    ?? english.find((voice) => /en[-_]US/i.test(voice.lang))
-    ?? english[0];
+  const english = voices.filter(voice => /^en([-_]|$)/i.test(voice.lang) && (!localOnly || voice.localService));
+  // Prefer a known installed lower-register voice, not names containing "female".
+  return english.find(voice => /\b(male|david|daniel|guy|ryan|george|matthew|aaron|james)\b/i.test(voice.name))
+    ?? english.find(voice => /en[-_]US/i.test(voice.lang)) ?? english[0];
 }
 
-/**
- * Return true only when the browser accepted a speech request. Browser
- * audio permission can still block playback; onerror/end update status.
- */
-export function speakCoachReply(text: string, localOnly = false): boolean {
-  if (!canSpeakCoachReply() || !text.trim()) return false;
-  const voice = replyVoice(localOnly);
-  if (localOnly && !voice) return false;
+export type ReplyPlayback = "started" | "unavailable" | "failed" | "cancelled";
+
+// Resolve only on actual start, failure or cancellation. Chrome/Android may
+// initially return an empty voice list; allow a short voiceschanged window.
+export function speakCoachReplyWhenReady(text: string, localOnly = true): Promise<ReplyPlayback> {
+  if (!canSpeakCoachReply() || !text.trim()) return Promise.resolve("unavailable");
   stopCoachReply();
   const token = speechGeneration;
-  try {
-    const utterance = new window.SpeechSynthesisUtterance(text.trim().slice(0, 850));
-    replyUtterance = utterance; // Retain for Android GC-sensitive synthesis.
-    utterance.lang = "en-US";
-    utterance.rate = 0.96;
-    utterance.pitch = 0.90;
-    utterance.volume = 1;
-    if (voice) utterance.voice = voice;
-    utterance.onstart = () => {
-      if (token !== speechGeneration) return;
-      replySpeaking = true;
-      emit();
+  const synth = window.speechSynthesis;
+  return new Promise(resolve => {
+    let settled = false;
+    let discoveryTimer: number | undefined;
+    let startTimer: number | undefined;
+    let utterance: SpeechSynthesisUtterance | null = null;
+    pendingSpeech = true;
+    const clean = () => {
+      if (discoveryTimer !== undefined) window.clearTimeout(discoveryTimer);
+      if (startTimer !== undefined) window.clearTimeout(startTimer);
+      synth.removeEventListener("voiceschanged", tryStart);
     };
-    const finish = () => {
+    const settle = (result: ReplyPlayback) => {
+      if (settled) return;
+      settled = true;
+      clean();
+      if (token === speechGeneration) {
+        cancelPending = null;
+        pendingSpeech = false;
+      }
+      resolve(result);
+    };
+    const failed = () => {
       if (token !== speechGeneration) return;
       replyUtterance = null;
       replySpeaking = false;
       lastSpeechEnd = Date.now();
       emit();
+      settle("failed");
     };
-    utterance.onend = finish;
-    utterance.onerror = finish;
-    window.speechSynthesis.speak(utterance);
-    // Samsung/Chrome sometimes hold speech until the page is foregrounded.
-    if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-    return true;
-  } catch {
-    stopCoachReply();
-    return false;
-  }
+    function tryStart() {
+      if (token !== speechGeneration || settled || utterance) return;
+      try {
+        const voice = replyVoice(localOnly);
+        if (localOnly && !voice) return;
+        clean();
+        utterance = new window.SpeechSynthesisUtterance(text.trim().slice(0, 850));
+        replyUtterance = utterance;
+        utterance.lang = "en-US";
+        utterance.rate = 0.96;
+        utterance.pitch = 0.90;
+        utterance.volume = 1;
+        if (voice) utterance.voice = voice;
+        utterance.onstart = () => {
+          if (token !== speechGeneration || settled) return;
+          replySpeaking = true;
+          emit();
+          settle("started");
+        };
+        utterance.onend = () => {
+          if (token !== speechGeneration) return;
+          replyUtterance = null;
+          replySpeaking = false;
+          lastSpeechEnd = Date.now();
+          emit();
+          settle("failed");
+        };
+        utterance.onerror = failed;
+        startTimer = window.setTimeout(() => {
+          if (token !== speechGeneration || settled) return;
+          failed();
+          try { synth.cancel(); } catch { /* no-op */ }
+        }, 3500);
+        synth.speak(utterance);
+        if (synth.paused) synth.resume();
+      } catch { failed(); }
+    }
+    cancelPending = () => settle("cancelled");
+    synth.addEventListener("voiceschanged", tryStart);
+    discoveryTimer = window.setTimeout(() => {
+      tryStart();
+      if (!utterance) settle("unavailable");
+    }, 1200);
+    tryStart();
+  });
+}
+
+/** Legacy synchronous entry point; actual start is tracked separately. */
+export function speakCoachReply(text: string, localOnly = false): boolean {
+  if (!canSpeakCoachReply() || !text.trim()) return false;
+  void speakCoachReplyWhenReady(text, localOnly);
+  return true;
 }

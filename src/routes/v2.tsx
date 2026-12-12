@@ -34,7 +34,7 @@ import {
 import { speakDetailedExercise, speakDetailedExerciseWhenReady, stopDetailedExerciseSpeech } from "@/v2/detailed-exercise-speech";
 import { playFridayPremiumCue, preloadFridayPremiumCue, stopFridayPremiumCue, hasFridayPremiumCue } from "@/v2/friday-premium-voice";
 import { hasMarcusTrainer, playMarcusTrainer, stopMarcusTrainer } from "@/v2/marcus-trainer-audio";
-import { canSpeakCoachReply, coachReplySpeaking, speakCoachReply, stopCoachReply, subscribeCoachReplySpeech } from "@/v2/coach-reply-speech";
+import { canSpeakCoachReply, coachReplySpeaking, speakCoachReplyWhenReady, stopCoachReply, subscribeCoachReplySpeech } from "@/v2/coach-reply-speech";
 import { V2TrainingCamera } from "@/v2/training-camera";
 import { M3GymRenderer } from "@/v2/renderer";
 import { hasApprovedRealTimeCoach } from "@/v2/rig-release";
@@ -650,9 +650,14 @@ function V2Coach() {
           // speaking state so the UI can transition Thinking → Speaking.
           setFlexThinking(false);
           if (voiceOn) {
-            const spokenByDevice = speakCoachReply(line, true);
-            setVoiceError(spokenByDevice ? null :
-              "Reply shown as text because this browser could not play speech.");
+            const result = await speakCoachReplyWhenReady(line, true);
+            if (result === "cancelled") return;
+            if (result === "started") { setVoiceError(null); return; }
+            setVoiceError(result === "unavailable" ? "No installed English speech voice was found. Your exact answer is above. Marcus exercise recordings are still available." : "Device speech did not start. Your answer is above; tap Replay answer aloud to retry.");
+            // Only replay existing, matching technique instruction; never imply a recording speaks a dynamic answer or safety warning.
+            if (/^(?:flex[, ]+)?(?:how do i (?:do|perform) (?:this|the exercise)|explain (?:this|the) exercise|show me (?:the technique|how to do this))[?.! ]*$/i.test(phrase.trim()) && hasMarcusTrainer(exercise?.motionKey)) {
+              void playMarcusTrainer(exercise?.motionKey).then(started => { if (started) setVoiceError("Playing the approved Marcus exercise instruction. Your exact answer is shown above."); });
+            }
           }
         })
         .finally(() => {
@@ -1186,7 +1191,7 @@ function V2Coach() {
                     {flexThinking ? "Preparing your answer…" : lastCoachAnswer}
                   </p>
                   {!flexThinking && lastCoachAnswer && voiceOn && (
-                    <button type="button" onClick={() => void speakCoachReply(lastCoachAnswer, true)}
+                    <button type="button" onClick={() => { setVoiceError(null); void speakCoachReplyWhenReady(lastCoachAnswer, true).then(result => { if (result !== "cancelled" && result !== "started") setVoiceError(result === "unavailable" ? "Install an offline English voice in your device text-to-speech settings, or use Marcus exercise recordings." : "Device speech did not start; the answer is shown above."); }); }}
                       aria-label="Replay Flex answer"
                       className="mt-3 min-h-10 rounded-lg border border-cyan-300/25 px-3 text-xs font-bold text-cyan-100">
                       Replay answer aloud
@@ -1195,6 +1200,7 @@ function V2Coach() {
                 </div>
               )}
               {replySpeaking && <p className="mt-2 text-xs font-bold text-cyan-200">Flex is answering aloud · temporary device voice</p>}
+              {voiceOn && <button type="button" className="mt-2 min-h-11 w-full rounded-xl border border-white/15 px-3 text-xs font-bold text-cyan-100" onClick={() => { stopCoachReply(); stopMarcusTrainer(); stopMarcusCue(); setVoiceError(null); void playMarcusCue("intro").then(started => {setVoiceError(started ? null : "Marcus audio did not start. Check device media volume and try again.");}); }}>Test approved Marcus audio</button>}
               {voiceOn && !canSpeakCoachReply() && !liveProviderSpeaking && <p className="mt-2 text-xs text-amber-200">Browser speech unavailable; answers will still appear on screen.</p>}
               {voiceError && <p className="mt-2 text-xs text-amber-200">{voiceError}</p>}
               {voiceControlAvailable() ? (

@@ -18,5 +18,5 @@ assert.doesNotMatch(source,/\bfetch\s*\(/);
 const route=await readFile("src/routes/v2.tsx","utf8");
 assert.match(route,/localCoachReply\(phrase, context\)/);
 assert.doesNotMatch(route,/askLiveCoach\(phrase, context\)/);
-assert.match(route,/speakCoachReply\(line, true\)/);
+assert.match(route,/speakCoachReplyWhenReady\(line, true\)/);
 console.log("PASS: local coaching facts, safety, repeat, unsupported question and metered-call guard.");
