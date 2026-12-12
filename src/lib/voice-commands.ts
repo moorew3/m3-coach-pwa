@@ -286,9 +286,9 @@ export function classifyRecognizedPhrase(phrase: string, coachAudioActive = fals
   if (coachAudioActive && !addressed) return null;
   const clean = raw.replace(wake, "").trim();
   if (!clean) return null;
-  if (/\b(?:don't|do not|never|not yet|not now)\b/i.test(clean)) return null;
   const question = soundsLikeAQuestion(clean);
   const safety = /\b(?:hurts?|pain|numb(?:ness)?|dizz(?:y|iness)|faint(?:ing)?|can't breathe|cannot breathe)\b/i.test(clean);
+  if (!safety && !question && /\b(?:don't|do not|never|not yet|not now)\b/i.test(clean)) return null;
   if (question || safety || /^(?:say (?:that|it) again|what did you say)[.!?]*$/i.test(clean)) return {command:null,ask:true,phrase:clean};
   let command = matchCommand(clean);
   if (command === "pause" && !/^(?:pause(?: the workout)?|hold on|wait|stop(?: for a moment)?)[.!?]*$/i.test(clean)) command=null;
@@ -297,6 +297,7 @@ export function classifyRecognizedPhrase(phrase: string, coachAudioActive = fals
   if (command === "next" && !/^(?:next(?: exercise|step|set|move)?|move on)[.!?]*$/i.test(clean)) command=null;
   if (command === "skip" && !/^skip(?: (?:this|the|current) (?:exercise|set|move)| (?:exercise|set|move))?[.!?]*$/i.test(clean)) command=null;
   if (command === "repeat" && !/^repeat(?: (?:this|the|current) (?:exercise|set|move))?[.!?]*$/i.test(clean)) command=null;
+  if (command === "setWeight" && /\b(?:kilograms?|kilos?|kgs?)\b/i.test(clean)) return {command:null,ask:true,phrase:clean}; // Weight controls are pounds; do not silently log kilograms as pounds.
   if (command === "setWeight" && !/^(?:set|make|change|use|log)\b|^\d|^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/i.test(clean)) command=null;
   if (command === "setReps" && !/^(?:i (?:got|did)|that was|log|make (?:it|that))\b|^\d|^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/i.test(clean)) command=null;
   if (command) return {command,ask:false,phrase:clean};
