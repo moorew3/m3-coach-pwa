@@ -47,5 +47,8 @@ jobs:
       - name: Local coaching cost and safety regression
         run: node scripts/test-local-coach.mjs
 
+      - name: Six-exercise session limit regression
+        run: node scripts/test-compact-sessions.mjs
+
       - name: 3D asset builder syntax
         run: python3 -m py_compile scripts/assemble-coach-glb.py

@@ -20,6 +20,7 @@ import {
 } from "@/lib/voice-commands";
 import { V2_VIEWPOINTS, V2_WORKOUTS, viewpointFor } from "@/v2/catalog";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
+import { compactSessions, rotatingSession, trainingWeek } from "@/v2/compact-sessions";
 import { approvedCoachMedia, nextApprovedCoachMedia } from "@/v2/approved-coach-media";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
 import { sessionDemoPreview } from "@/v2/session-demo-preview";
@@ -66,8 +67,10 @@ export const Route = createFileRoute("/v2")({
 });
 
 const V2_LOCAL_SAVE = "m3-coach-v2-local-session-v1";
-// Full original week first; keep every existing V2 workout including improved boxing.
-const ALL_V2_WORKOUTS = [...ORIGINAL_WEEK_WORKOUTS, ...V2_WORKOUTS];
+// Original prescriptions remain in the library. Only compact rotations enter a session.
+const SOURCE_WORKOUTS = [...ORIGINAL_WEEK_WORKOUTS, ...V2_WORKOUTS];
+const ALL_V2_WORKOUTS = SOURCE_WORKOUTS.flatMap(compactSessions);
+const todaySession = () => rotatingSession(originalWorkoutForToday(), trainingWeek());
 
 const modeIcon: Record<V2Mode, typeof Eye> = {
   coach: UserRound,
@@ -89,8 +92,8 @@ const mountainDayKey = () =>
 function V2Coach() {
   // New sessions open the ORIGINAL plan for today, not the shortened V2 showcase.
   // Paused older sessions are still restored below and can be resumed safely.
-  const [workoutId, setWorkoutId] = useState(() => originalWorkoutForToday().id);
-  const [session, dispatch] = useReducer(v2SessionReducer, originalWorkoutForToday(), createV2Session);
+  const [workoutId, setWorkoutId] = useState(() => todaySession().id);
+  const [session, dispatch] = useReducer(v2SessionReducer, todaySession(), createV2Session);
   const workout = session.workout;
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
@@ -187,15 +190,23 @@ function V2Coach() {
           workoutId?: string;
           session?: Partial<V2Session>;
         };
-        const savedWorkout = ALL_V2_WORKOUTS.find((item) => item.id === saved.workoutId) ?? (saved.workoutId ? restoreGoalSession(saved.workoutId, {clearance:"cleared",priorities:[]}) : undefined);
         const s = saved.session;
+        const oldSource = SOURCE_WORKOUTS.find(w => w.id === saved.workoutId && w.exercises.length > 6);
+        const oldActive = oldSource?.exercises[Math.max(0,Math.min(oldSource.exercises.length-1,Number.isInteger(s?.exerciseIndex)?s!.exerciseIndex!:0))];
+        const migrated = oldSource ? compactSessions(oldSource).find(w=>w.exercises.some(e=>e.id===oldActive?.id)) : undefined;
+        if (oldSource) {
+          // Preserve the exact prior long-session snapshot before converting it.
+          const archiveKey = V2_LOCAL_SAVE+":archive:"+String(saved.savedOn)+":"+oldSource.id;
+          if (!window.localStorage.getItem(archiveKey)) window.localStorage.setItem(archiveKey,raw);
+        }
+        const savedWorkout = migrated ?? ALL_V2_WORKOUTS.find((item) => item.id === saved.workoutId) ?? (saved.workoutId ? restoreGoalSession(saved.workoutId, {clearance:"cleared",priorities:[]}) : undefined);
         // Never let yesterday's phone snapshot override today's prescribed
         // workout. Version 1 had no date stamp, so it is intentionally not
         // restored after this fix.
         if (saved.version === 2 && saved.savedOn === mountainDayKey() && savedWorkout && s) {
           const exIdx = Math.max(0, Math.min(
             savedWorkout.exercises.length - 1,
-            Number.isInteger(s.exerciseIndex) ? s.exerciseIndex! : 0,
+            migrated ? Math.max(0,migrated.exercises.findIndex(e=>e.id===oldActive?.id)) : Number.isInteger(s.exerciseIndex) ? s.exerciseIndex! : 0,
           ));
           const setIdx = Math.max(0, Math.min(
             savedWorkout.exercises[exIdx].sets - 1,
@@ -215,7 +226,7 @@ function V2Coach() {
             running: false,
             phaseSecondsLeft: null,
             completedSetIds: Array.isArray(s.completedSetIds)
-              ? s.completedSetIds.filter((id): id is string => typeof id === "string")
+              ? s.completedSetIds.filter((id): id is string => typeof id === "string" && (!migrated || migrated.exercises.some(e=>id.startsWith(e.id+":"))))
               : [],
             targetWeights:
               s.targetWeights && typeof s.targetWeights === "object" && !Array.isArray(s.targetWeights)
@@ -532,7 +543,7 @@ function V2Coach() {
           const line = next ? `Next is ${next.name}.` : "That is the final movement.";
           setLiveCue(line);
           if (voiceOn) {
-            if (session.workout.id === "weekly-fri" && next) {
+            if ((session.workout.id === "weekly-fri" || session.workout.id.startsWith("weekly-fri:part-")) && next) {
               stopDetailedExerciseSpeech();
               void playFridayPremiumCue(next.motionKey).then((started) => {
                 if (!started) speakDetailedExercise(
@@ -819,8 +830,9 @@ function V2Coach() {
           <button
             type="button"
             onClick={() => {
-              const boxing = V2_WORKOUTS.find((item) => item.id === "boxing-kickboxing");
-              if (!boxing) return;
+              const source = V2_WORKOUTS.find((item) => item.id === "boxing-kickboxing");
+              if (!source) return;
+              const boxing = rotatingSession(source, trainingWeek());
               setWorkoutId(boxing.id);
               dispatch({ type: "reset", workout: boxing });
               dispatch({ type: "set-mode", mode: "shadow" });
@@ -842,20 +854,20 @@ function V2Coach() {
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-300/25 bg-cyan-300/[.07] px-4 py-3">
           <div>
-            <p className="text-xs font-black text-cyan-200">Your original seven-day training plan is available here.</p>
-            <p className="mt-1 text-xs text-white/65">Today's program: {originalWorkoutForToday().title}. Missing videos do not remove exercises.</p>
+            <p className="text-xs font-black text-cyan-200">Your shorter training sessions · maximum 6 movements.</p>
+            <p className="mt-1 text-xs text-white/65">Today\u2019s session: {todaySession().title} · {todaySession().exercises.length} movements. Longer routines rotate across separate days; the full library is preserved.</p>
           </div>
           <button
             type="button"
             onClick={() => {
-              const day = originalWorkoutForToday();
+              const day = todaySession();
               setWorkoutId(day.id);
               dispatch({ type: "reset", workout: day });
-              setLiveCue("Original " + day.title + " workout loaded. Press Start when ready.");
+              setLiveCue(day.title + " loaded. Review the movements and warm up appropriately before starting.");
             }}
             className="min-h-11 rounded-xl bg-cyan-300 px-4 text-xs font-black text-black"
           >
-            Load today's FULL workout
+            Load today's session
           </button>
         </div>
         <div className="mt-3 rounded-2xl border border-cyan-300/25 bg-[#111820] p-3">
@@ -870,8 +882,9 @@ function V2Coach() {
             setShowGoal(false);
           }} canLoad={hydrated && !session.running && (session.phase === "complete" || (session.phase === "ready" && session.elapsedSeconds === 0 && session.completedSetIds.length === 0))} onLoadWorkout={id => {
             if (!hydrated || session.running || (session.phase !== "complete" && (session.phase !== "ready" || session.elapsedSeconds > 0 || session.completedSetIds.length > 0))) return;
-            const next = V2_WORKOUTS.find(w => w.id === id);
-            if (!next) return;
+            const source = V2_WORKOUTS.find(w => w.id === id);
+            if (!source) return;
+            const next = rotatingSession(source, trainingWeek());
             setWorkoutId(next.id);
             dispatch({ type: "reset", workout: next });
             setLiveCue("Recommended workout loaded for review. Check every movement and press Start only when ready.");
@@ -1253,7 +1266,7 @@ function V2Coach() {
                   onChange={(event) => {
                     if (event.target.value === session.workout.id) return;
                     const nextWorkout = ALL_V2_WORKOUTS.find((w) => w.id === event.target.value) ??
-                      originalWorkoutForToday();
+                      todaySession();
                     setWorkoutId(nextWorkout.id);
                     dispatch({ type: "reset", workout: nextWorkout });
                     setLiveCue(null);
@@ -1267,6 +1280,8 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
+              <p className="mt-2 text-xs font-bold text-cyan-200" data-testid="session-movement-count">{workout.exercises.length} movements · maximum 6 per session</p>
+              <p className="mt-1 text-xs text-white/55">Do the appropriate medically permitted warm-up and cool-down. Other rotation blocks are for separate training days, not additional exercises today.</p>
               <button type="button" onClick={() => { setShowGoal(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100">My physique goal and training program</button>
               {session.workout.exercises.some((item) => !approvedCoachMedia(item) && !recoveredMotionFor(item)) && (
                 <p role="status" className="mt-2 text-xs text-amber-200">
