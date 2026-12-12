@@ -45,9 +45,9 @@ export function stopCoachReply() {
   }
 }
 
-function replyVoice(): SpeechSynthesisVoice | undefined {
+function replyVoice(localOnly = false): SpeechSynthesisVoice | undefined {
   const voices = window.speechSynthesis.getVoices();
-  const english = voices.filter((voice) => /^en([-_]|$)/i.test(voice.lang));
+  const english = voices.filter((voice) => /^en([-_]|$)/i.test(voice.lang) && (!localOnly || voice.localService));
   // Prefer a lower-register installed English speaker, never assume
   // the host's installed voice is Marcus or that a male voice is present.
   return english.find((voice) =>
@@ -60,8 +60,10 @@ function replyVoice(): SpeechSynthesisVoice | undefined {
  * Return true only when the browser accepted a speech request. Browser
  * audio permission can still block playback; onerror/end update status.
  */
-export function speakCoachReply(text: string): boolean {
+export function speakCoachReply(text: string, localOnly = false): boolean {
   if (!canSpeakCoachReply() || !text.trim()) return false;
+  const voice = replyVoice(localOnly);
+  if (localOnly && !voice) return false;
   stopCoachReply();
   const token = speechGeneration;
   try {
@@ -71,7 +73,6 @@ export function speakCoachReply(text: string): boolean {
     utterance.rate = 0.96;
     utterance.pitch = 0.90;
     utterance.volume = 1;
-    const voice = replyVoice();
     if (voice) utterance.voice = voice;
     utterance.onstart = () => {
       if (token !== speechGeneration) return;
