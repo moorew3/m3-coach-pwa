@@ -1033,6 +1033,9 @@ function V2Coach() {
                     </button>
                   </div>
                 </div>
+                {liveCue && (
+                  <p data-testid="flex-live-cue" role="status" aria-live="polite" className="mt-2 max-h-24 overflow-y-auto border-t border-white/10 pt-2 text-xs leading-relaxed text-cyan-100">{liveCue}</p>
+                )}
               </div>
             </div>
           </section>
@@ -1363,6 +1366,16 @@ function V2Coach() {
                         </span>
                       </div>
                     ))}
+                  </div>
+                )}
+                {session.mode !== "manual" && setEntries.some(entry => entry?.reps !== null && entry?.reps !== undefined) && (
+                  <div data-testid="flex-logged-sets" className="mt-3 border-t border-white/10 pt-3">
+                    <p className="text-[10px] font-black uppercase tracking-[.18em] text-white/50">Logged reps</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {setEntries.slice(0, exercise.sets).map((entry, index) => entry?.reps !== null && entry?.reps !== undefined ? (
+                        <span key={index} className="rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-2 py-1.5 text-xs font-bold text-cyan-100">Set {index + 1}: {entry.reps} reps</span>
+                      ) : null)}
+                    </div>
                   </div>
                 )}
                 {session.mode === "manual" && (
