@@ -53,5 +53,8 @@ jobs:
       - name: Flex reply audio lifecycle regression
         run: node scripts/test-flex-reply-audio.mjs
 
+      - name: Flex hands-free command and recognition lifecycle regression
+        run: node scripts/test-flex-voice-control.mjs
+
       - name: 3D asset builder syntax
         run: python3 -m py_compile scripts/assemble-coach-glb.py
