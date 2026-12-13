@@ -40,10 +40,18 @@ await mkdir(referenceDir,{recursive:true});
 const faceFile = join(referenceDir,facePull.slug+".mp4");
 const faceCached = await readFile(faceFile).catch(()=>null);
 if (!faceCached || !valid(faceCached,facePull)) {
-  const response = await fetch(facePull.source,{signal:AbortSignal.timeout(20000)});
-  if(!response.ok) throw Error("Unable to fetch attributed Face Pull reference: "+response.status);
-  const data = Buffer.from(await response.arrayBuffer());
-  if(!valid(data,facePull)) throw Error("Face Pull reference checksum mismatch");
-  await writeFile(faceFile,data);
+  let verified = false;
+  for (const source of ["https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/cable-rope-face-pull.mp4", facePull.source]) {
+    try {
+      const response = await fetch(source,{signal:AbortSignal.timeout(20000)});
+      if(!response.ok) continue;
+      const data = Buffer.from(await response.arrayBuffer());
+      if(!valid(data,facePull)) continue;
+      await writeFile(faceFile,data);
+      verified = true;
+      break;
+    } catch(error) { console.warn("Face Pull fetch retry:",String(error)); }
+  }
+  if (!verified) throw Error("Unable to verify attributed Face Pull reference");
 }
 console.log("Verified attributed Face Pull reference; not an approved workout substitution.");
