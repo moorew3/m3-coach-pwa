@@ -15,7 +15,7 @@ const CANDIDATES: Readonly<Record<string, { motion: string; slug: string }>> = {
 
 export function sessionDemoPreview(exercise?: V2Exercise) {
   if (!exercise) return undefined;
-  if (exercise.id === "face-pull" && exercise.motionKey === "facePull" && exercise.equipment.includes("rope attachment")) {
+  if (exercise.id === "face-pull" && exercise.motionKey === "facePull" && exercise.equipment?.includes("rope attachment")) {
     return { ...facePullReference, url: "/media/exercise-reference/" + facePullReference.slug + ".mp4", reviewOnly: true as const, credit: facePullReference.credit, creditUrl: facePullReference.creditUrl };
   }
   const match = Object.prototype.hasOwnProperty.call(CANDIDATES, exercise.id)
