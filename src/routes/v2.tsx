@@ -1,3 +1,4 @@
+import { seekableExerciseVideoUrl } from "@/lib/exercise-video-url";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -912,12 +913,12 @@ function V2Coach() {
             {showCoach && !realTimeRigReady && stageMedia && (
               <CoachMotion
                 key={stageMedia.url}
-                url={stageMedia.url}
+                url={seekableExerciseVideoUrl(stageMedia.url)}
                 playing={showCoach && videoPlaying}
                 rate={videoRate}
                 stableFraming={stableCoachFraming}
                 cycleKey={`${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase === "rest" ? "rest" : "work"}`}
-                preloadUrl={stagePreloadUrl}
+                preloadUrl={seekableExerciseVideoUrl(stagePreloadUrl)}
                 className="absolute inset-x-0 top-[90px] bottom-[124px] w-full lg:top-[72px] lg:bottom-[118px]"
                 label={
                   stageUsesRecovered
@@ -1133,7 +1134,7 @@ function V2Coach() {
                   {candidatePreview.credit && <a href={candidatePreview.creditUrl} target="_blank" rel="noopener noreferrer" className="mt-1 block text-[11px] text-cyan-200 underline">{candidatePreview.credit}</a>}
                   <p className="mt-1 text-[11px] text-white/65">General exercise reference only. Not approved for technique, injury adaptations or prescribed training. Pause before viewing.</p>
                   <button type="button" disabled={session.running} aria-expanded={previewOpen} onClick={() => {setPreviewExerciseId(previewOpen ? null : exercise.id);}} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">{previewOpen ? "Close candidate review" : "Preview matching candidate"}</button>
-                  {previewOpen && <video key={candidatePreview.slug} src={candidatePreview.url} controls muted playsInline loop preload="metadata" className="mt-2 aspect-video w-full rounded-lg bg-black object-contain" aria-label={candidatePreview.name + " review only"} />}
+                  {previewOpen && <video key={candidatePreview.slug} src={seekableExerciseVideoUrl(candidatePreview.url)} controls muted playsInline loop preload="metadata" className="mt-2 aspect-video w-full rounded-lg bg-black object-contain" aria-label={candidatePreview.name + " review only"} />}
                 </div>}
                 <p className="mt-1 text-xs leading-relaxed text-white/65">Flex explains, motivates and guides the session. Audited videos demonstrate the exercises. Existing approved clips are preserved; missing videos are never replaced with unrelated movements.</p>
                 <button type="button" aria-pressed={splitCoachDemo} onClick={() => setSplitCoachDemo((value) => !value)} className={`mt-3 min-h-11 w-full rounded-xl border px-3 text-xs font-black ${splitCoachDemo ? "border-cyan-300 bg-cyan-300/15 text-cyan-100" : "border-white/15 bg-black/40 text-white/80"}`}>
