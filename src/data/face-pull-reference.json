@@ -1,0 +1,19 @@
+{
+  "slug": "cable-rope-face-pull",
+  "name": "Cable Rope Face Pull",
+  "region": "upper",
+  "equipment": [
+    "cable stack",
+    "rope attachment"
+  ],
+  "bytes": 2928967,
+  "sha256": "80cbd4eb34086751475cfabfcd06ff44f7c11c1270282d74ca729d2c15f045ba",
+  "seconds": 27.76,
+  "width": 720,
+  "height": 1280,
+  "source": "https://ymove.app/api/free/d9b9cf47-c5ff-4672-b8a8-2fe5f4845231",
+  "license": "https://ymove.app/free-exercise-videos",
+  "credit": "Exercise video by Your Move",
+  "creditUrl": "https://ymove.app/exercise-api",
+  "reviewOnly": true
+}
