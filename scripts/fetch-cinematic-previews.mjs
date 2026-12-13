@@ -32,3 +32,18 @@ async function worker(){
 }
 await Promise.all(Array.from({length:4},worker));
 console.log("Verified",manifest.items.length,"candidate preview videos; no runtime CDN dependency.");
+
+// Separately attributed in-app reference; never include in the redistributable candidate library.
+const facePull = JSON.parse(await readFile(join(root,"src/data/face-pull-reference.json"),"utf8"));
+const referenceDir = join(root,"public/media/exercise-reference");
+await mkdir(referenceDir,{recursive:true});
+const faceFile = join(referenceDir,facePull.slug+".mp4");
+const faceCached = await readFile(faceFile).catch(()=>null);
+if (!faceCached || !valid(faceCached,facePull)) {
+  const response = await fetch(facePull.source,{signal:AbortSignal.timeout(20000)});
+  if(!response.ok) throw Error("Unable to fetch attributed Face Pull reference: "+response.status);
+  const data = Buffer.from(await response.arrayBuffer());
+  if(!valid(data,facePull)) throw Error("Face Pull reference checksum mismatch");
+  await writeFile(faceFile,data);
+}
+console.log("Verified attributed Face Pull reference; not an approved workout substitution.");
