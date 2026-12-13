@@ -32,3 +32,26 @@ async function worker(){
 }
 await Promise.all(Array.from({length:4},worker));
 console.log("Verified",manifest.items.length,"candidate preview videos; no runtime CDN dependency.");
+
+// Separately attributed in-app reference; never include in the redistributable candidate library.
+const facePull = JSON.parse(await readFile(join(root,"src/data/face-pull-reference.json"),"utf8"));
+const referenceDir = join(root,"public/media/exercise-reference");
+await mkdir(referenceDir,{recursive:true});
+const faceFile = join(referenceDir,facePull.slug+".mp4");
+const faceCached = await readFile(faceFile).catch(()=>null);
+if (!faceCached || !valid(faceCached,facePull)) {
+  let verified = false;
+  for (const source of ["https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/cable-rope-face-pull.mp4", facePull.source]) {
+    try {
+      const response = await fetch(source,{signal:AbortSignal.timeout(20000)});
+      if(!response.ok) continue;
+      const data = Buffer.from(await response.arrayBuffer());
+      if(!valid(data,facePull)) continue;
+      await writeFile(faceFile,data);
+      verified = true;
+      break;
+    } catch(error) { console.warn("Face Pull fetch retry:",String(error)); }
+  }
+  if (!verified) throw Error("Unable to verify attributed Face Pull reference");
+}
+console.log("Verified attributed Face Pull reference; not an approved workout substitution.");
