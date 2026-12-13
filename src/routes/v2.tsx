@@ -34,7 +34,8 @@ import {
 } from "@/v2/recorded-coach-player";
 import { speakDetailedExercise, speakDetailedExerciseWhenReady, stopDetailedExerciseSpeech } from "@/v2/detailed-exercise-speech";
 import { playFridayPremiumCue, preloadFridayPremiumCue, stopFridayPremiumCue, hasFridayPremiumCue } from "@/v2/friday-premium-voice";
-import { hasMarcusTrainer, playMarcusTrainer, stopMarcusTrainer } from "@/v2/marcus-trainer-audio";
+import { hasMarcusTrainer, playMarcusTrainer, stopMarcusTrainer, type TrainerPart } from "@/v2/marcus-trainer-audio";
+import { marcusQuestionPart } from "@/v2/marcus-question-intent";
 import { canSpeakCoachReply, coachReplySpeaking, speakCoachReplyWhenReady, stopCoachReply, subscribeCoachReplySpeech } from "@/v2/coach-reply-speech";
 import { V2TrainingCamera } from "@/v2/training-camera";
 import { M3GymRenderer } from "@/v2/renderer";
@@ -130,6 +131,7 @@ function V2Coach() {
   // covering the moving coach. Preserve answers when an exercise cue changes.
   const [lastCoachQuestion, setLastCoachQuestion] = useState<string | null>(null);
   const [lastCoachAnswer, setLastCoachAnswer] = useState<string | null>(null);
+  const [replyRecording, setReplyRecording] = useState<{motionKey: string; part: TrainerPart} | null>(null);
   const [flexQuestion, setFlexQuestion] = useState("");
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [boxingStance, setBoxingStance] = useState<BoxingStance>("orthodox");
@@ -629,6 +631,7 @@ function V2Coach() {
       coachTalkBusy.current = true;
       setLastCoachQuestion(phrase);
       setLastCoachAnswer(null);
+      setReplyRecording(null);
       setFlexThinking(true);
       setLiveCue(`${FLEX_NAME} is thinking…`);
       void Promise.resolve(localCoachReply(phrase, context))
@@ -651,14 +654,20 @@ function V2Coach() {
           // speaking state so the UI can transition Thinking → Speaking.
           setFlexThinking(false);
           if (voiceOn) {
+            const part = marcusQuestionPart(phrase);
+            if (part && exercise?.motionKey && hasMarcusTrainer(exercise.motionKey)) {
+              const started = await playMarcusTrainer(exercise.motionKey, part);
+              if (started) {
+                setReplyRecording({motionKey: exercise.motionKey, part});
+                setVoiceError(null);
+                return;
+              }
+            }
             const result = await speakCoachReplyWhenReady(line, true);
             if (result === "cancelled") return;
             if (result === "started") { setVoiceError(null); return; }
             setVoiceError(result === "unavailable" ? "No installed English speech voice was found. Your exact answer is above. Marcus exercise recordings are still available." : "Device speech did not start. Your answer is above; tap Replay answer aloud to retry.");
-            // Only replay existing, matching technique instruction; never imply a recording speaks a dynamic answer or safety warning.
-            if (/^(?:flex[, ]+)?(?:how do i (?:do|perform) (?:this|the exercise)|explain (?:this|the) exercise|show me (?:the technique|how to do this))[?.! ]*$/i.test(phrase.trim()) && hasMarcusTrainer(exercise?.motionKey)) {
-              void playMarcusTrainer(exercise?.motionKey).then(started => { if (started) setVoiceError("Playing the approved Marcus exercise instruction. Your exact answer is shown above."); });
-            }
+
           }
         })
         .finally(() => {
@@ -1183,7 +1192,7 @@ function V2Coach() {
                 </button>
               )}
               <p className="mt-2 text-[11px] text-white/45">
-                Flex uses approved Marcus workout recordings. Local coaching questions do not call a paid AI service. Replies use an available on-device English voice or appear as text; they are not synchronized Marcus speech.
+                Flex uses approved Marcus recordings for matching setup, movement, breathing and technique questions. Dynamic answers use an installed English voice or text, with no paid AI request. Neither option is live lip-sync.
               </p>
               {(flexThinking || lastCoachAnswer) && (
                 <div data-testid="flex-conversation-reply" aria-live="polite"
@@ -1195,11 +1204,12 @@ function V2Coach() {
                   <p className="mt-2 text-sm leading-relaxed text-white/90">
                     {flexThinking ? "Preparing your answer…" : lastCoachAnswer}
                   </p>
+                  {replyRecording && <p data-testid="flex-marcus-reply" className="mt-2 text-xs font-bold text-cyan-200">Approved Marcus recording · {replyRecording.part === "full" ? "full technique" : replyRecording.part}. The written answer is separate from the recording.</p>}
                   {!flexThinking && lastCoachAnswer && voiceOn && (
-                    <button type="button" onClick={() => { setVoiceError(null); void speakCoachReplyWhenReady(lastCoachAnswer, true).then(result => { if (result !== "cancelled" && result !== "started") setVoiceError(result === "unavailable" ? "Install an offline English voice in your device text-to-speech settings, or use Marcus exercise recordings." : "Device speech did not start; the answer is shown above."); }); }}
+                    <button type="button" onClick={() => { setVoiceError(null); stopCoachReply(); stopMarcusTrainer(); if (replyRecording) { void playMarcusTrainer(replyRecording.motionKey, replyRecording.part).then(started => {if (!started) setVoiceError("Marcus recording could not start. Your written answer is above.");}); return; } void speakCoachReplyWhenReady(lastCoachAnswer, true).then(result => { if (result !== "cancelled" && result !== "started") setVoiceError(result === "unavailable" ? "Install an offline English voice in your device text-to-speech settings, or use Marcus exercise recordings." : "Device speech did not start; the answer is shown above."); }); }}
                       aria-label="Replay Flex answer"
                       className="mt-3 min-h-10 rounded-lg border border-cyan-300/25 px-3 text-xs font-bold text-cyan-100">
-                      Replay answer aloud
+                      {replyRecording ? "Replay Marcus instruction" : "Replay answer aloud"}
                     </button>
                   )}
                 </div>
