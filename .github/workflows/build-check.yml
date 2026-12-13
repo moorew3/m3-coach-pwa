@@ -56,5 +56,8 @@ jobs:
       - name: Flex hands-free command and recognition lifecycle regression
         run: node scripts/test-flex-voice-control.mjs
 
+      - name: Exercise video range and path safety regression
+        run: node scripts/test-exercise-video-range.mjs
+
       - name: 3D asset builder syntax
         run: python3 -m py_compile scripts/assemble-coach-glb.py
