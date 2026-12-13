@@ -20,3 +20,12 @@ assert.match(route,/localCoachReply\(phrase, context\)/);
 assert.doesNotMatch(route,/askLiveCoach\(phrase, context\)/);
 assert.match(route,/speakCoachReplyWhenReady\(line, true\)/);
 console.log("PASS: local coaching facts, safety, repeat, unsupported question and metered-call guard.");
+
+const intentSource=await readFile("src/v2/marcus-question-intent.ts","utf8");
+const intentJs=ts.transpileModule(intentSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const {marcusQuestionPart:part}=await import("data:text/javascript;base64,"+Buffer.from(intentJs).toString("base64"));
+for (const [question,expected] of [["Hey Flex, how should I breathe?","breathing"],["When do I exhale?","breathing"],["How do I set up?","setup"],["Explain the movement.","movement"],["How do I do this?","full"]]) assert.equal(part(question),expected);
+for (const question of ["How many reps?","How do I breathe with chest pain?","I cannot breathe","How do I set up with my injury?","How much weight?","How does my form look?","Say that again"]) assert.equal(part(question),undefined);
+assert.match(route,/playMarcusTrainer\(exercise\.motionKey, part\)/);
+assert.match(route,/replyRecording\.motionKey, replyRecording\.part/);
+console.log("PASS: approved Marcus segment routing and replay, dynamic and medical questions excluded.");
