@@ -1,3 +1,4 @@
+import { seekableExerciseVideoUrl } from "@/lib/exercise-video-url";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import manifest from "@/data/cinematic-preview-manifest.json";
@@ -29,7 +30,7 @@ function DemoLibrary() {
         <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <section className="self-start overflow-hidden rounded-2xl border border-white/10 bg-[#111820]">
             <div className="aspect-video bg-black">
-              <video key={current.slug + ":" + retry} src={"/media/cinematic-preview/" + current.slug + ".mp4"} controls muted playsInline loop preload="metadata" onError={() => setFailed(true)} className="h-full w-full object-contain" aria-label={current.name + " candidate demonstration"} />
+              <video key={current.slug + ":" + retry} src={seekableExerciseVideoUrl("/media/cinematic-preview/" + current.slug + ".mp4")} controls muted playsInline loop preload="metadata" onError={() => setFailed(true)} className="h-full w-full object-contain" aria-label={current.name + " candidate demonstration"} />
             </div>
             <div className="p-4">
               <h2 className="text-xl font-black">{current.name}</h2>
