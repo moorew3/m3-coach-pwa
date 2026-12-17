@@ -109,6 +109,7 @@ function V2Coach() {
   const motionPhase = ["warmup", "work", "cooldown"].includes(session.phase);
   const motionCycle = `${workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase}`;
   const [playingCycle, setPlayingCycle] = useState<string | null>(null);
+  const [audioCycle, setAudioCycle] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
     const pauseIfPermissionsChanged = (event: Event) => {
@@ -230,8 +231,8 @@ function V2Coach() {
           const restored: V2Session = {
             ...createV2Session(savedWorkout),
             workout: savedWorkout,
-            mode: V2_VIEWPOINTS.some((v) => v.id === s.mode) ? s.mode! : "coach",
-            phase: s.phase === "complete" ? "complete" : "ready",
+            mode: savedWorkout.circuit ? "coach" : V2_VIEWPOINTS.some((v) => v.id === s.mode) ? s.mode! : "coach",
+            phase: s.phase === "complete" ? "complete" : savedWorkout.circuit && s.phase && ["warmup","work","transition","cooldown"].includes(s.phase) && Number.isFinite(s.phaseSecondsLeft) && Number(s.phaseSecondsLeft) > 0 ? s.phase : "ready",
             exerciseIndex: exIdx,
             setIndex: setIdx,
             elapsedSeconds:
@@ -239,7 +240,7 @@ function V2Coach() {
                 ? Math.max(0, Math.floor(s.elapsedSeconds))
                 : 0,
             running: false,
-            phaseSecondsLeft: null,
+            phaseSecondsLeft: savedWorkout.circuit && s.phase && ["warmup","work","transition","cooldown"].includes(s.phase) && Number.isFinite(s.phaseSecondsLeft) && Number(s.phaseSecondsLeft) > 0 ? Math.floor(Number(s.phaseSecondsLeft)) : null,
             completedSetIds: Array.isArray(s.completedSetIds)
               ? s.completedSetIds.filter((id): id is string => typeof id === "string" && (!migrated || migrated.exercises.some(e=>id.startsWith(e.id+":"))))
               : [],
@@ -277,10 +278,10 @@ function V2Coach() {
   }, [session, hydrated]);
 
   useEffect(() => {
-    if (!session.running || (circuit && motionPhase && playingCycle !== motionCycle)) return;
+    if (!session.running || (circuit && (!voiceOn || audioCycle !== motionCycle || (motionPhase && playingCycle !== motionCycle)))) return;
     const timer = window.setInterval(() => dispatch({ type: "tick" }), 1000);
     return () => window.clearInterval(timer);
-  }, [session.running, circuit, motionPhase, motionCycle, playingCycle]);
+  }, [session.running, circuit, motionPhase, motionCycle, playingCycle, voiceOn, audioCycle]);
 
   useEffect(() => {
     setLiveCue(null);
@@ -374,7 +375,7 @@ function V2Coach() {
     const eventKey = [
       session.workout.id, session.exerciseIndex, session.setIndex, session.phase,
     ].join(":");
-    if (lastDirectedCue.current === eventKey) return;
+    if (lastDirectedCue.current === eventKey && !circuit) return;
     lastDirectedCue.current = eventKey;
     // A new movement must not inherit the previous movement's spoken cue.
     stopMarcusTrainer();
@@ -416,11 +417,13 @@ function V2Coach() {
               ? await playMarcusTrainer(exercise.motionKey, "name")
               : await speakDetailedExerciseWhenReady(message);
           if (cancelled) return;
+          if (circuit && started) setAudioCycle(motionCycle);
           setVoiceError(started ? null : "Coach audio could not play. Tap Replay exercise coaching or enable the voice again.");
         };
         void announce();
         return () => {
           cancelled = true;
+          if (circuit) setAudioCycle(current => current === motionCycle ? null : current);
           stopMarcusTrainer();
           stopFridayPremiumCue();
           stopDetailedExerciseSpeech();
@@ -430,7 +433,7 @@ function V2Coach() {
     }
   }, [
     session.workout.id, session.exerciseIndex, session.setIndex,
-    session.phase, session.running, voiceOn, exercise?.id,
+    session.phase, session.running, voiceOn, exercise?.id, circuit, motionCycle,
   ]);
 
   // Brief reminders during the set; never infer unseen reps or form.
@@ -492,6 +495,7 @@ function V2Coach() {
           setLiveCue("Workout paused.");
           return;
         case "completeSet": {
+          if (circuit) { setLiveCue("This follow-along interval ends automatically."); return; }
           if (session.phase !== "work") {
             setLiveCue("You are already between sets. The workout will continue automatically.");
             return;
@@ -1060,6 +1064,7 @@ function V2Coach() {
                     </button>
                   </div>
                 </div>
+                {circuit && session.running && (!voiceOn || audioCycle !== motionCycle) && <p role="status" className="mt-2 text-xs text-amber-200">Waiting for approved Marcus coaching. Enable voice or pause and resume to retry. Workout time is held.</p>}
                 {circuit && session.running && motionPhase && playingCycle !== motionCycle && <p role="status" className="mt-2 text-xs text-amber-200">Waiting for the matching moving demonstration. Workout time is held.</p>}
                 {liveCue && (
                   <p data-testid="flex-live-cue" role="status" aria-live="polite" className="mt-2 max-h-24 overflow-y-auto border-t border-white/10 pt-2 text-xs leading-relaxed text-cyan-100">{liveCue}</p>
