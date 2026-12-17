@@ -35,7 +35,7 @@ import {
 } from "@/v2/recorded-coach-player";
 import { speakDetailedExercise, speakDetailedExerciseWhenReady, stopDetailedExerciseSpeech } from "@/v2/detailed-exercise-speech";
 import { playFridayPremiumCue, preloadFridayPremiumCue, stopFridayPremiumCue, hasFridayPremiumCue } from "@/v2/friday-premium-voice";
-import { hasMarcusTrainer, playMarcusTrainer, stopMarcusTrainer, type TrainerPart } from "@/v2/marcus-trainer-audio";
+import { hasMarcusTrainer, preloadMarcusTrainer, playMarcusTrainer, stopMarcusTrainer, type TrainerPart } from "@/v2/marcus-trainer-audio";
 import { marcusQuestionPart } from "@/v2/marcus-question-intent";
 import { canSpeakCoachReply, coachReplySpeaking, speakCoachReplyWhenReady, stopCoachReply, subscribeCoachReplySpeech } from "@/v2/coach-reply-speech";
 import { V2TrainingCamera } from "@/v2/training-camera";
@@ -70,6 +70,8 @@ export const Route = createFileRoute("/v2")({
 });
 
 const V2_LOCAL_SAVE = "m3-coach-v2-local-session-v1";
+const V2_CARDIO_PREVIEW_SAVE = "m3-coach-v2-cardio-qa-session-v1";
+const isCardioPreviewPage = () => new URLSearchParams(window.location.search).get("cardio-preview") === "1";
 // Original prescriptions remain in the library. Only compact rotations enter a session.
 // New programs are additive. Cardio remains gated until the complete moving
 // demonstration, approved voice, warm-up/cool-down and transition QA pass.
@@ -112,7 +114,7 @@ function V2Coach() {
   const [audioCycle, setAudioCycle] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [cardioPreview, setCardioPreview] = useState(false);
-  useEffect(() => { setCardioPreview(new URLSearchParams(window.location.search).get("cardio-preview") === "1"); }, []);
+  useEffect(() => { setCardioPreview(isCardioPreviewPage()); }, []);
   const newPreset = workout.id.startsWith("low-impact-");
   const presetAllowed = () => !newPreset || readSavedPhysiqueGoal().clearance === "cleared";
   useEffect(() => {
@@ -202,7 +204,9 @@ function V2Coach() {
     // A paused local snapshot protects the current workout during a refresh.
     // This never records or persists camera frames, microphone audio or secrets.
     try {
-      const raw = window.localStorage.getItem(V2_LOCAL_SAVE);
+      const previewPage = isCardioPreviewPage();
+      const storageKey = previewPage ? V2_CARDIO_PREVIEW_SAVE : V2_LOCAL_SAVE;
+      const raw = window.localStorage.getItem(storageKey);
       if (raw) {
         const saved = JSON.parse(raw) as {
           version?: number;
@@ -216,10 +220,10 @@ function V2Coach() {
         const migrated = oldSource ? compactSessions(oldSource).find(w=>w.exercises.some(e=>e.id===oldActive?.id)) : undefined;
         if (oldSource) {
           // Preserve the exact prior long-session snapshot before converting it.
-          const archiveKey = V2_LOCAL_SAVE+":archive:"+String(saved.savedOn)+":"+oldSource.id;
+          const archiveKey = storageKey+":archive:"+String(saved.savedOn)+":"+oldSource.id;
           if (!window.localStorage.getItem(archiveKey)) window.localStorage.setItem(archiveKey,raw);
         }
-        const savedWorkout = migrated ?? ALL_V2_WORKOUTS.find((item) => item.id === saved.workoutId) ?? (saved.workoutId ? restoreGoalSession(saved.workoutId, {clearance:"cleared",priorities:[]}) : undefined);
+        const savedWorkout = migrated ?? (previewPage && saved.workoutId === LOW_IMPACT_CARDIO.id ? LOW_IMPACT_CARDIO : undefined) ?? ALL_V2_WORKOUTS.find((item) => item.id === saved.workoutId) ?? (saved.workoutId ? restoreGoalSession(saved.workoutId, {clearance:"cleared",priorities:[]}) : undefined);
         // Never let yesterday's phone snapshot override today's prescribed
         // workout. Version 1 had no date stamp, so it is intentionally not
         // restored after this fix.
@@ -270,7 +274,7 @@ function V2Coach() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(V2_LOCAL_SAVE, JSON.stringify({
+      window.localStorage.setItem(isCardioPreviewPage() ? V2_CARDIO_PREVIEW_SAVE : V2_LOCAL_SAVE, JSON.stringify({
         version: 2,
         savedOn: mountainDayKey(),
         workoutId: session.workout.id,
@@ -308,9 +312,14 @@ function V2Coach() {
   const preload = nextApprovedCoachMedia(session.workout.exercises, session.exerciseIndex);
   useEffect(() => {
     if (!hydrated) return;
+    if (circuit) {
+      const next = session.phase === "warmup" ? workout.exercises[0] : session.phase === "transition" ? exercise : workout.exercises[session.exerciseIndex + 1] ?? (session.setIndex + 1 < (exercise?.sets ?? 0) ? workout.exercises[0] : workout.circuit?.cooldown);
+      preloadMarcusTrainer(exercise?.motionKey);
+      preloadMarcusTrainer(next?.motionKey);
+    }
     preloadFridayPremiumCue(exercise?.motionKey);
     preloadFridayPremiumCue(session.workout.exercises[session.exerciseIndex + 1]?.motionKey);
-  }, [hydrated, session.workout.id, session.exerciseIndex, exercise?.motionKey]);
+  }, [hydrated, session.workout.id, session.exerciseIndex, exercise?.motionKey, circuit, session.phase, session.setIndex, workout]);
   const targetWeight = exercise ? session.targetWeights[exercise.id] ?? 0 : 0;
   const warmups = exercise ? warmupPlanFor(exercise, targetWeight, 5) : [];
   const setEntries = exercise ? session.setResults[exercise.id] ?? [] : [];
@@ -1071,6 +1080,7 @@ function V2Coach() {
                     </button>
                   </div>
                 </div>
+                {circuit && session.phase === "transition" && <p className="mt-2 text-xs font-bold text-cyan-100">Recovery · put down your weights and prepare the next station. Pause if you need more time.</p>}
                 {circuit && session.running && (!voiceOn || audioCycle !== motionCycle) && <p role="status" className="mt-2 text-xs text-amber-200">Waiting for approved Marcus coaching. Enable voice or pause and resume to retry. Workout time is held.</p>}
                 {circuit && session.running && motionPhase && playingCycle !== motionCycle && <p role="status" className="mt-2 text-xs text-amber-200">Waiting for the matching moving demonstration. Workout time is held.</p>}
                 {liveCue && (
