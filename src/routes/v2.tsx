@@ -51,7 +51,7 @@ import {
 import { readAthletePortrait, saveAthletePortrait } from "@/v2/athlete-portrait";
 import { WorkoutOpeningScene } from "@/v2/workout-opening-scene";
 import { recommendProgression, warmupPlanFor } from "@/v2/progression";
-import { createV2Session, v2SessionReducer } from "@/v2/session";
+import { createV2Session, sessionExercise, v2SessionReducer } from "@/v2/session";
 import type { V2Mode, V2Session } from "@/v2/types";
 
 export const Route = createFileRoute("/v2")({
@@ -105,6 +105,10 @@ function V2Coach() {
   const [workoutId, setWorkoutId] = useState(() => todaySession().id);
   const [session, dispatch] = useReducer(v2SessionReducer, todaySession(), createV2Session);
   const workout = session.workout;
+  const circuit = Boolean(workout.circuit);
+  const motionPhase = ["warmup", "work", "cooldown"].includes(session.phase);
+  const motionCycle = `${workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase}`;
+  const [playingCycle, setPlayingCycle] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
     const pauseIfPermissionsChanged = (event: Event) => {
@@ -273,10 +277,10 @@ function V2Coach() {
   }, [session, hydrated]);
 
   useEffect(() => {
-    if (!session.running) return;
+    if (!session.running || (circuit && motionPhase && playingCycle !== motionCycle)) return;
     const timer = window.setInterval(() => dispatch({ type: "tick" }), 1000);
     return () => window.clearInterval(timer);
-  }, [session.running]);
+  }, [session.running, circuit, motionPhase, motionCycle, playingCycle]);
 
   useEffect(() => {
     setLiveCue(null);
@@ -289,7 +293,7 @@ function V2Coach() {
     stopFridayPremiumCue();
   }, []);
 
-  const exercise = session.workout.exercises[session.exerciseIndex];
+  const exercise = sessionExercise(session);
   const viewpoint = viewpointFor(session.mode);
   const media = approvedCoachMedia(exercise);
   const recoveredMedia = recoveredMotionFor(exercise);
@@ -383,7 +387,9 @@ function V2Coach() {
     const setupCue = exercise.cues[0] ?? "Get into a stable starting position.";
     const movementCue = exercise.cues[1] ?? "Move with smooth, controlled technique.";
     const breathingCue = exercise.cues[2] ?? "Breathe steadily and keep your form controlled.";
-    if (session.phase === "work") {
+    if (session.phase === "warmup" || session.phase === "cooldown") {
+      message = `${exercise.name}. ${setupCue} ${movementCue} ${breathingCue}`;
+    } else if (session.phase === "work") {
       const focusedCue = session.setIndex === 0
         ? `${movementCue} ${breathingCue}`
         : (session.setIndex % 2 === 1 ? movementCue : breathingCue);
@@ -402,7 +408,9 @@ function V2Coach() {
       if (voiceOn) {
         let cancelled = false;
         const announce = async () => {
-          const started = session.phase === "work"
+          const started = (session.phase === "warmup" || session.phase === "cooldown")
+            ? await playMarcusTrainer(exercise.motionKey, "full")
+            : session.phase === "work"
             ? await playMarcusTrainer(exercise.motionKey, session.setIndex === 0 ? "full" : session.setIndex % 2 === 1 ? "movement" : "breathing")
             : session.phase === "transition"
               ? await playMarcusTrainer(exercise.motionKey, "name")
@@ -779,14 +787,14 @@ function V2Coach() {
   const glasses = session.mode === "glasses";
   const isFighterMovement = exercise?.category === "boxing" || exercise?.category === "kickboxing";
   const guardClip = isFighterMovement ? coachMotionFor("guardReset") : undefined;
-  const selectedDemo = splitCoachDemo && preferIndependentDemo ? (recoveredMedia ?? media) : (media ?? recoveredMedia);
+  const selectedDemo = circuit ? media : splitCoachDemo && preferIndependentDemo ? (recoveredMedia ?? media) : (media ?? recoveredMedia);
   const stageMedia = session.phase === "rest" && guardClip ? guardClip : selectedDemo;
   const stableCoachFraming = exercise?.motionKey === "hamstringCurl";
   const stageUsesRecovered = Boolean(recoveredMedia && stageMedia === recoveredMedia);
   const stagePreloadUrl = isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
-  const videoPlaying = session.running && (session.phase === "work" ||
+  const videoPlaying = session.running && (motionPhase ||
     (session.phase === "rest" && isFighterMovement && Boolean(guardClip)));
   // Full 6s technique demonstrations play seven complete guard-to-guard
   // cycles within the 40s bell. The full-length combo is nearly 1:1.
@@ -795,7 +803,7 @@ function V2Coach() {
     : 1;
   // Prefer existing audited video demonstrations over procedural motion in split mode.
   // Do not remove the original rig or change first-person/glasses behavior.
-  const realTimeRigReady = (glasses || (showCoach && !splitCoachDemo)) && hasApprovedRealTimeCoach(exercise?.motionKey);
+  const realTimeRigReady = !circuit && (glasses || (showCoach && !splitCoachDemo)) && hasApprovedRealTimeCoach(exercise?.motionKey);
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
     speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking || replySpeaking,
@@ -924,7 +932,7 @@ function V2Coach() {
           <section className="relative h-[78dvh] min-h-[520px] max-h-[760px] self-start overflow-hidden rounded-3xl border border-white/10 bg-[#070c12]">
             <LiveFlexProvider
               presence={flexPresence}
-              visible={showCoach && session.phase !== "complete" && (showTalkingFace || !stageMedia)}
+              visible={!circuit && showCoach && session.phase !== "complete" && (showTalkingFace || !stageMedia)}
             />
             {realTimeRigReady && <M3GymRenderer session={session} />}
             {showCoach && !realTimeRigReady && stageMedia && (
@@ -934,7 +942,8 @@ function V2Coach() {
                 playing={showCoach && videoPlaying}
                 rate={videoRate}
                 stableFraming={stableCoachFraming}
-                cycleKey={`${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase === "rest" ? "rest" : "work"}`}
+                cycleKey={circuit ? motionCycle : `${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase === "rest" ? "rest" : "work"}`}
+                onPlaybackState={circuit ? (playing) => setPlayingCycle(current => playing ? motionCycle : current === motionCycle ? null : current) : undefined}
                 preloadUrl={seekableExerciseVideoUrl(stagePreloadUrl)}
                 className="absolute inset-x-0 top-[90px] bottom-[124px] w-full lg:top-[72px] lg:bottom-[118px]"
                 label={
@@ -1035,7 +1044,7 @@ function V2Coach() {
                     <button
                       type="button"
                       onClick={() => dispatch({ type: "complete-set" })}
-                      disabled={session.phase !== "work"}
+                      disabled={circuit || session.phase !== "work"}
                       className="grid size-11 place-items-center rounded-xl bg-white/15 disabled:opacity-35"
                       aria-label="Complete set and advance"
                     >
@@ -1051,6 +1060,7 @@ function V2Coach() {
                     </button>
                   </div>
                 </div>
+                {circuit && session.running && motionPhase && playingCycle !== motionCycle && <p role="status" className="mt-2 text-xs text-amber-200">Waiting for the matching moving demonstration. Workout time is held.</p>}
                 {liveCue && (
                   <p data-testid="flex-live-cue" role="status" aria-live="polite" className="mt-2 max-h-24 overflow-y-auto border-t border-white/10 pt-2 text-xs leading-relaxed text-cyan-100">{liveCue}</p>
                 )}
@@ -1089,6 +1099,7 @@ function V2Coach() {
                     <button
                       key={mode.id}
                       type="button"
+                      disabled={circuit && mode.id !== "coach"}
                       onClick={() => dispatch({ type: "set-mode", mode: mode.id })}
                       className={`min-h-[76px] rounded-2xl border p-3 text-left ${
                         active
