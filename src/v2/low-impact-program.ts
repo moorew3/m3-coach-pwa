@@ -37,7 +37,15 @@ export const LOW_IMPACT_CARDIO: V2Workout = {
   id: "low-impact-follow-along",
   title: "Friday · No-jump weighted cardio",
   focus: "Five movements · three rounds · 40s work / 20s transitions · follow-along draft",
-  circuit: { transitionSeconds: 20 },
+  circuit: {
+    transitionSeconds: 20,
+    warmup: { id: "li-warmup", name: "Gentle shoulder mobility", motionKey: "shoulderMobility",
+      category: "mobility", sets: 1, seconds: 180, restSeconds: 0,
+      cues: ["Choose a comfortable supported position.", "Move slowly within a comfortable range.", "Breathe normally."] },
+    cooldown: { id: "li-cooldown", name: "Gentle chest mobility", motionKey: "chestMobility",
+      category: "mobility", sets: 1, seconds: 120, restSeconds: 0,
+      cues: ["Use a stable position.", "Ease into comfortable movement.", "Let breathing settle."] },
+  },
   exercises: [
     timed("li-cardio-hammer","Hammer curls","hammerCurl",["light dumbbells"],["Stable supported position.","Curl at a controlled pace.","Keep breathing."]),
     timed("li-cardio-lateral","Lateral raises","lateralRaise",["light dumbbells"],["Choose a light weight.","No swinging or shrugging.","Slow lowering."]),
@@ -49,7 +57,7 @@ export const LOW_IMPACT_CARDIO: V2Workout = {
 
 // Planned circuit timeline: rounds rotate through movements; transitions are
 // preparation/recovery, not work. 3 x 5 x 40 + 14 x 20 = 880 seconds (14:40).
-// Warm-up and cool-down are separate and must also have verified motion/audio.
+// Warm-up and cool-down use separate phases and require verified motion/audio.
 export const LOW_IMPACT_CARDIO_DRAFT = {
   workout: LOW_IMPACT_CARDIO,
   rounds: 3,
