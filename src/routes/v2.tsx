@@ -482,9 +482,9 @@ function V2Coach() {
     if (voiceOn) {
       if (checkpoint.startsWith("form:")) {
         void playMarcusTrainer(exercise.motionKey, Math.floor(elapsed / 30) % 2 === 0 ? "movement" : "breathing");
-      } else speakDetailedExercise(message);
+      } else if (!circuit) speakDetailedExercise(message);
     }
-  }, [session.elapsedSeconds, session.running, session.phaseSecondsLeft, session.phase, session.setIndex, session.exerciseIndex, session.workout.id, exercise, voiceOn]);
+  }, [session.elapsedSeconds, session.running, session.phaseSecondsLeft, session.phase, session.setIndex, session.exerciseIndex, session.workout.id, exercise, voiceOn, circuit]);
 
   // The existing speech recognizer manages Android microphone restarts and
   // ignores the coach's own spoken responses. Workout state remains authoritative.
@@ -811,7 +811,8 @@ function V2Coach() {
   const stageMedia = session.phase === "rest" && guardClip ? guardClip : selectedDemo;
   const stableCoachFraming = exercise?.motionKey === "hamstringCurl";
   const stageUsesRecovered = Boolean(recoveredMedia && stageMedia === recoveredMedia);
-  const stagePreloadUrl = isFighterMovement
+  const nextCircuitExercise = session.phase === "warmup" ? workout.exercises[0] : session.phase === "transition" ? exercise : workout.exercises[session.exerciseIndex + 1] ?? (session.setIndex + 1 < (exercise?.sets ?? 0) ? workout.exercises[0] : workout.circuit?.cooldown);
+  const stagePreloadUrl = circuit ? (nextCircuitExercise ? approvedCoachMedia(nextCircuitExercise)?.url : undefined) : isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
   const videoPlaying = session.running && (!circuit || voiceOn) && (motionPhase ||
