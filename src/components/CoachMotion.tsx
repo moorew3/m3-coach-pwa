@@ -51,8 +51,9 @@ export function CoachMotion({
   const playbackCallback = useRef(onPlaybackState);
   playbackCallback.current = onPlaybackState;
   useEffect(() => {
-    playbackCallback.current?.(Boolean(playing && loaded && isPlaying && !failed));
-    return () => playbackCallback.current?.(false);
+    const notify = playbackCallback.current;
+    notify?.(Boolean(playing && loaded && isPlaying && !failed));
+    return () => notify?.(false);
   }, [playing, loaded, isPlaying, failed, url, cycleKey]);
 
   useEffect(() => {
