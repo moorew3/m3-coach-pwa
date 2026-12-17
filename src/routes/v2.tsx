@@ -111,15 +111,19 @@ function V2Coach() {
   const [playingCycle, setPlayingCycle] = useState<string | null>(null);
   const [audioCycle, setAudioCycle] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [cardioPreview, setCardioPreview] = useState(false);
+  useEffect(() => { setCardioPreview(new URLSearchParams(window.location.search).get("cardio-preview") === "1"); }, []);
+  const newPreset = workout.id.startsWith("low-impact-");
+  const presetAllowed = () => !newPreset || readSavedPhysiqueGoal().clearance === "cleared";
   useEffect(() => {
     const pauseIfPermissionsChanged = (event: Event) => {
       if (event instanceof StorageEvent && event.key !== PHYSIQUE_GOAL_KEY && event.key !== null) return;
-      if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) dispatch({type:"pause"});
+      if ((newPreset && readSavedPhysiqueGoal().clearance !== "cleared") || (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal()))) dispatch({type:"pause"});
     };
     window.addEventListener("storage", pauseIfPermissionsChanged);
     window.addEventListener(PHYSIQUE_GOAL_CHANGED, pauseIfPermissionsChanged);
     return () => { window.removeEventListener("storage", pauseIfPermissionsChanged); window.removeEventListener(PHYSIQUE_GOAL_CHANGED, pauseIfPermissionsChanged); };
-  }, [session.workout.id]);
+  }, [session.workout.id, newPreset]);
   const [showOpening, setShowOpening] = useState(false);
   const [showGoal, setShowGoal] = useState(false);
   const [openingStarting, setOpeningStarting] = useState(false);
@@ -371,7 +375,7 @@ function V2Coach() {
   // frame. Observed form feedback remains separate and confidence-gated.
   useEffect(() => {
     if ((!session.running && session.phase !== "complete") ||
-        !exercise || session.phase === "ready") return;
+        !exercise || session.phase === "ready" || (circuit && motionPhase && playingCycle !== motionCycle)) return;
     const eventKey = [
       session.workout.id, session.exerciseIndex, session.setIndex, session.phase,
     ].join(":");
@@ -433,7 +437,7 @@ function V2Coach() {
     }
   }, [
     session.workout.id, session.exerciseIndex, session.setIndex,
-    session.phase, session.running, voiceOn, exercise?.id, circuit, motionCycle,
+    session.phase, session.running, voiceOn, exercise?.id, circuit, motionCycle, motionPhase, playingCycle,
   ]);
 
   // Brief reminders during the set; never infer unseen reps or form.
@@ -480,6 +484,7 @@ function V2Coach() {
       switch (command) {
         case "start":
         case "resume":
+          if (!presetAllowed()) { setLiveCue("This preset requires clinician clearance for the exact standing, foot-braced and boxing movements shown."); return; }
           if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) { setLiveCue("Review your saved movement permissions before starting."); return; }
           dispatch({ type: "start" });
           setLiveCue("Workout resumed.");
@@ -747,6 +752,7 @@ function V2Coach() {
       return;
     }
 
+    if (!presetAllowed()) { setLiveCue("Review your movement permissions first. This preset requires clearance for the exact movements shown."); setShowGoal(true); return; }
     if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) { setLiveCue("Personalized session no longer matches your saved movement permissions. Review your goal settings before starting."); return; }
     // A Start/Resume tap is a browser-approved user gesture. Use it to keep
     // coach audio unlocked across Coach, Shadow, Manual and Glasses scenes.
@@ -766,6 +772,7 @@ function V2Coach() {
 
   const startFromOpening = async () => {
     if (openingStarting) return;
+    if (!presetAllowed()) { setLiveCue("Review your movement permissions before starting this preset."); dismissOpening(); setShowGoal(true); return; }
     if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) { setLiveCue("Review your saved movement permissions before starting."); return; }
     setOpeningStarting(true);
     setVoiceError(null);
@@ -786,7 +793,7 @@ function V2Coach() {
   };
 
   const stageTitle = session.phase === "complete" ? "Workout complete"
-    : session.phase === "rest" ? "Rest / get ready" : exercise?.name ?? "";
+    : session.phase === "rest" ? "Rest / get ready" : session.phase === "transition" && circuit ? "Next: " + (exercise?.name ?? "") : exercise?.name ?? "";
   const showCoach = session.mode === "coach" || session.mode === "shadow";
   const glasses = session.mode === "glasses";
   const isFighterMovement = exercise?.category === "boxing" || exercise?.category === "kickboxing";
@@ -798,7 +805,7 @@ function V2Coach() {
   const stagePreloadUrl = isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
-  const videoPlaying = session.running && (motionPhase ||
+  const videoPlaying = session.running && (!circuit || voiceOn) && (motionPhase ||
     (session.phase === "rest" && isFighterMovement && Boolean(guardClip)));
   // Full 6s technique demonstrations play seven complete guard-to-guard
   // cycles within the 40s bell. The full-length combo is nearly 1:1.
@@ -941,7 +948,7 @@ function V2Coach() {
             {realTimeRigReady && <M3GymRenderer session={session} />}
             {showCoach && !realTimeRigReady && stageMedia && (
               <CoachMotion
-                key={stageMedia.url}
+                key={circuit ? motionCycle : stageMedia.url}
                 url={seekableExerciseVideoUrl(stageMedia.url)}
                 playing={showCoach && videoPlaying}
                 rate={videoRate}
@@ -1199,7 +1206,7 @@ function V2Coach() {
               {(hasMarcusTrainer(exercise?.motionKey) || hasFridayPremiumCue(exercise?.motionKey)) && (
                 <button
                   type="button"
-                  disabled={!voiceOn || !["ready", "work"].includes(session.phase)}
+                  disabled={(circuit && session.running) || !voiceOn || !["ready", "work"].includes(session.phase)}
                   onClick={() => {
                     stopMarcusCue();
                     stopMarcusTrainer();
@@ -1310,14 +1317,14 @@ function V2Coach() {
                   value={workoutId}
                   onChange={(event) => {
                     if (event.target.value === session.workout.id) return;
-                    const nextWorkout = ALL_V2_WORKOUTS.find((w) => w.id === event.target.value) ??
-                      todaySession();
+                    const nextWorkout = (cardioPreview && event.target.value === LOW_IMPACT_CARDIO.id ? LOW_IMPACT_CARDIO : ALL_V2_WORKOUTS.find((w) => w.id === event.target.value)) ?? todaySession();
                     setWorkoutId(nextWorkout.id);
                     dispatch({ type: "reset", workout: nextWorkout });
                     setLiveCue(null);
                   }}
                   className="mt-2 min-h-12 w-full rounded-xl border border-white/10 bg-[#111920] px-3 text-sm font-bold text-white"
                 >
+                  {cardioPreview && !LOW_IMPACT_CARDIO_DRAFT.releaseReady && <option value={LOW_IMPACT_CARDIO.id}>Weighted cardio · QA preview (not released)</option>}
                   {workout.id.startsWith("goal-v1:") && <option value={workout.id}>{workout.title} · {workout.exercises.length} exercises</option>}
                   {ALL_V2_WORKOUTS.map((item) => (
                     <option key={item.id} value={item.id}>{item.title} · {item.exercises.length} exercises</option>
@@ -1325,6 +1332,8 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
+              {newPreset && <p className="mt-2 text-xs text-amber-200">Only train with clearance for the exact demonstrated positions, resistance, transfers and leg loading. Some clips show standing movements and foot-braced rowing. No jumping does not mean no leg loading.</p>}
+              {circuit && !LOW_IMPACT_CARDIO_DRAFT.releaseReady && <p role="status" className="mt-2 text-xs text-amber-200">Development QA preview: short approved demonstrations loop; continuous choreography has not been released. Review only unless your clinician has cleared every shown movement.</p>}
               <p className="mt-2 text-xs font-bold text-cyan-200" data-testid="session-movement-count">{workout.exercises.length} movements · maximum 6 per session</p>
               <p className="mt-1 text-xs text-white/55">Do the appropriate medically permitted warm-up and cool-down. Other rotation blocks are for separate training days, not additional exercises today.</p>
               <button type="button" onClick={() => { setShowGoal(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100">My physique goal and training program</button>
