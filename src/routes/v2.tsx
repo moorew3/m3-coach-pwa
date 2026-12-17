@@ -20,6 +20,7 @@ import {
   stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn,
 } from "@/lib/voice-commands";
 import { V2_VIEWPOINTS, V2_WORKOUTS, viewpointFor } from "@/v2/catalog";
+import { LOW_IMPACT_STRENGTH, LOW_IMPACT_CARDIO, LOW_IMPACT_CARDIO_DRAFT } from "@/v2/low-impact-program";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
 import { compactSessions, rotatingSession, trainingWeek } from "@/v2/compact-sessions";
 import { approvedCoachMedia, nextApprovedCoachMedia } from "@/v2/approved-coach-media";
@@ -70,7 +71,14 @@ export const Route = createFileRoute("/v2")({
 
 const V2_LOCAL_SAVE = "m3-coach-v2-local-session-v1";
 // Original prescriptions remain in the library. Only compact rotations enter a session.
-const SOURCE_WORKOUTS = [...ORIGINAL_WEEK_WORKOUTS, ...V2_WORKOUTS];
+// New programs are additive. Cardio remains gated until the complete moving
+// demonstration, approved voice, warm-up/cool-down and transition QA pass.
+const SOURCE_WORKOUTS = [
+  ...ORIGINAL_WEEK_WORKOUTS,
+  ...V2_WORKOUTS,
+  ...LOW_IMPACT_STRENGTH,
+  ...(LOW_IMPACT_CARDIO_DRAFT.releaseReady ? [LOW_IMPACT_CARDIO] : []),
+];
 const ALL_V2_WORKOUTS = SOURCE_WORKOUTS.flatMap(compactSessions);
 const todaySession = () => rotatingSession(originalWorkoutForToday(), trainingWeek());
 
