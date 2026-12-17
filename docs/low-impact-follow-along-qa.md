@@ -1,0 +1,18 @@
+# Low-impact follow-along — QA record (2026-12-17)
+
+Scope: existing V2 application, development branch only. No paid video or speech generation, no new Railway services, and no approved media replaced.
+
+## Verified
+- Local Windows Node 26 / Edge headless browser in an isolated test profile. Development bundle and TypeScript validation passed.
+- Seven selected exercise/recovery MP4s and matching approved Marcus MP3s retrieved from the existing V2 server; each decoded, video advanced and audio had nonzero signal.
+- Source media must be present before bundling to populate Nitro's static asset manifest. Copying an MP3 into .output/public after a build produced HTTP 404; rebuilt with assets in public/media and verified HTTP 200 audio/mpeg. Video range endpoint returned HTTP 206 video/mp4.
+- Actual application: select QA preview, start warm-up, observe video and audio readiness gate, clock advance, pause stops clock, resume advances clock.
+- Actual application phase boundaries verified by seeding only the disposable browser snapshot near each boundary and letting the ordinary clock advance: warm-up → work, work → next station transition, transition → work, last work → cooldown, cooldown → complete at 19:40. Each seed was reloaded to exercise restoration. QA storage is separate from regular session storage.
+- Full state regression: 180s warm-up, 600s work, 280s recovery transitions, 120s cooldown, 15 work intervals; no forced skip or manual viewpoint change during circuit; original strength behavior preserved.
+- Synthetic medical clearance was used solely inside disposable automated QA browser profiles; the owner's real clearance was not modified.
+
+## Release decision
+QA preview remains explicitly gated (`releaseReady: false`). Successful technical playback does not prove seamless repetition choreography or clinical suitability. Existing clips are about five to six seconds and loop. Some footage depicts standing or foot-braced rowing and boxing with foot movement; require clearance for exact demonstrated movements. No full-duration real-time viewing/listening of all 19:40 was performed, nor was production deployment tested. Do not describe short looping clips as a continuous newly produced workout film.
+
+## Review
+On a locally built copy with verified media present before build, visit `/v2?cardio-preview=1`, choose Weighted cardio · QA preview, review the movement restrictions and start only with appropriate medical clearance. Preview storage must never overwrite normal workout history. No changes to live application or its hosting were made.
