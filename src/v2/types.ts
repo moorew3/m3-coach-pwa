@@ -3,6 +3,7 @@ export type V2Mode = "coach" | "manual" | "shadow" | "glasses";
 export type V2Phase =
   | "ready"
   | "warmup"
+  | "cooldown"
   | "work"
   | "rest"
   | "transition"
@@ -40,7 +41,7 @@ export type V2Workout = {
   focus: string;
   exercises: V2Exercise[];
   /** Timed circuit: alternate movements each round instead of completing all sets at one station. */
-  circuit?: { transitionSeconds: number };
+  circuit?: { transitionSeconds: number; warmup?: V2Exercise; cooldown?: V2Exercise };
 };
 
 export type V2SetEntry = {
