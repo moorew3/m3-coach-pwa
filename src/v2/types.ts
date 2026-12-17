@@ -39,6 +39,8 @@ export type V2Workout = {
   title: string;
   focus: string;
   exercises: V2Exercise[];
+  /** Timed circuit: alternate movements each round instead of completing all sets at one station. */
+  circuit?: { transitionSeconds: number };
 };
 
 export type V2SetEntry = {
