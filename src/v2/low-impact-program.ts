@@ -37,6 +37,7 @@ export const LOW_IMPACT_CARDIO: V2Workout = {
   id: "low-impact-follow-along",
   title: "Friday · No-jump weighted cardio",
   focus: "Five movements · three rounds · 40s work / 20s transitions · follow-along draft",
+  circuit: { transitionSeconds: 20 },
   exercises: [
     timed("li-cardio-hammer","Hammer curls","hammerCurl",["light dumbbells"],["Stable supported position.","Curl at a controlled pace.","Keep breathing."]),
     timed("li-cardio-lateral","Lateral raises","lateralRaise",["light dumbbells"],["Choose a light weight.","No swinging or shrugging.","Slow lowering."]),
