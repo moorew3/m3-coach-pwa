@@ -120,6 +120,7 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
     case "set-mode":
       return { ...session, mode: action.mode };
     case "select-exercise": {
+      if (session.workout.circuit && (session.running || session.elapsedSeconds > 0)) return session;
       if (action.exerciseIndex < 0 || action.exerciseIndex >= session.workout.exercises.length) {
         return session;
       }
@@ -160,6 +161,7 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
         cleanForm: action.cleanForm,
       });
     case "start":
+      if (session.workout.circuit && session.phase === "complete") return session;
       return session.phase === "ready" ? beginWork(session) : { ...session, running: true };
     case "pause":
       return { ...session, running: false };
@@ -179,6 +181,7 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
       return next;
     }
     case "complete-set": {
+      if (session.workout.circuit && session.phase !== "work") return session;
       const completedSetIds = session.completedSetIds.includes(setKey(session))
         ? session.completedSetIds
         : [...session.completedSetIds, setKey(session)];
