@@ -30,6 +30,12 @@ export function createV2Session(workout: V2Workout): V2Session {
   };
 }
 
+export function sessionExercise(session: V2Session) {
+  if (session.phase === "warmup" && session.workout.circuit?.warmup) return session.workout.circuit.warmup;
+  if (session.phase === "cooldown" && session.workout.circuit?.cooldown) return session.workout.circuit.cooldown;
+  return session.workout.exercises[session.exerciseIndex];
+}
+
 const setKey = (session: V2Session) =>
   `${session.workout.exercises[session.exerciseIndex]?.id ?? "done"}:${session.setIndex}`;
 
@@ -56,6 +62,7 @@ function advance(session: V2Session): V2Session {
     const nextRound = session.setIndex + (lastMovement ? 1 : 0);
     const rounds = session.workout.exercises[0]?.sets ?? 0;
     if (nextRound >= rounds) {
+      if (circuit.cooldown?.seconds) return { ...session, phase: "cooldown", running: true, phaseSecondsLeft: circuit.cooldown.seconds };
       return { ...session, phase: "complete", running: false, phaseSecondsLeft: null };
     }
     return {
@@ -118,9 +125,9 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
     case "restore":
       return { ...action.session, running: false };
     case "set-mode":
-      return { ...session, mode: action.mode };
+      return { ...session, mode: session.workout.circuit ? "coach" : action.mode };
     case "select-exercise": {
-      if (session.workout.circuit && (session.running || session.elapsedSeconds > 0)) return session;
+      if (session.workout.circuit) return session;
       if (action.exerciseIndex < 0 || action.exerciseIndex >= session.workout.exercises.length) {
         return session;
       }
@@ -162,6 +169,9 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
       });
     case "start":
       if (session.workout.circuit && session.phase === "complete") return session;
+      if (session.phase === "ready" && session.workout.circuit?.warmup?.seconds) {
+        return { ...session, mode: "coach", phase: "warmup", exerciseIndex: 0, setIndex: 0, running: true, phaseSecondsLeft: session.workout.circuit.warmup.seconds };
+      }
       return session.phase === "ready" ? beginWork(session) : { ...session, running: true };
     case "pause":
       return { ...session, running: false };
@@ -171,7 +181,8 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
       if (session.phaseSecondsLeft === null) return next;
       const left = Math.max(0, session.phaseSecondsLeft - 1);
       if (left > 0) return { ...next, phaseSecondsLeft: left };
-      if (session.phase === "rest" || session.phase === "transition") return beginWork(next);
+      if (session.phase === "cooldown") return { ...next, phase: "complete", phaseSecondsLeft: null, running: false };
+      if (session.phase === "warmup" || session.phase === "rest" || session.phase === "transition") return beginWork(next);
       if (session.phase === "work") {
         const completedSetIds = session.completedSetIds.includes(setKey(session))
           ? session.completedSetIds
@@ -181,13 +192,14 @@ export function v2SessionReducer(session: V2Session, action: V2Action): V2Sessio
       return next;
     }
     case "complete-set": {
-      if (session.workout.circuit && session.phase !== "work") return session;
+      if (session.workout.circuit) return session;
       const completedSetIds = session.completedSetIds.includes(setKey(session))
         ? session.completedSetIds
         : [...session.completedSetIds, setKey(session)];
       return advance({ ...session, completedSetIds });
     }
     case "next":
+      if (session.workout.circuit) return session;
       return advance(session);
     case "reset":
       return createV2Session(action.workout);
