@@ -384,7 +384,7 @@ function V2Coach() {
   // frame. Observed form feedback remains separate and confidence-gated.
   useEffect(() => {
     if ((!session.running && session.phase !== "complete") ||
-        !exercise || session.phase === "ready" || (circuit && motionPhase && playingCycle !== motionCycle)) return;
+        !exercise || session.phase === "ready") return;
     const eventKey = [
       session.workout.id, session.exerciseIndex, session.setIndex, session.phase,
     ].join(":");
@@ -446,7 +446,7 @@ function V2Coach() {
     }
   }, [
     session.workout.id, session.exerciseIndex, session.setIndex,
-    session.phase, session.running, voiceOn, exercise?.id, circuit, motionCycle, motionPhase, playingCycle,
+    session.phase, session.running, voiceOn, exercise?.id, circuit, motionCycle,
   ]);
 
   // Brief reminders during the set; never infer unseen reps or form.
