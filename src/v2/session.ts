@@ -46,6 +46,28 @@ function beginWork(session: V2Session): V2Session {
 function advance(session: V2Session): V2Session {
   const exercise = session.workout.exercises[session.exerciseIndex];
   if (!exercise) return { ...session, phase: "complete", running: false };
+  // Timed circuits run one set of each movement before moving to the next
+  // round. Standard strength sessions retain their original set progression.
+  const circuit = session.workout.circuit;
+  if (circuit) {
+    const count = session.workout.exercises.length;
+    const lastMovement = session.exerciseIndex === count - 1;
+    const nextIndex = lastMovement ? 0 : session.exerciseIndex + 1;
+    const nextRound = session.setIndex + (lastMovement ? 1 : 0);
+    const rounds = session.workout.exercises[0]?.sets ?? 0;
+    if (nextRound >= rounds) {
+      return { ...session, phase: "complete", running: false, phaseSecondsLeft: null };
+    }
+    return {
+      ...session,
+      phase: "transition",
+      exerciseIndex: nextIndex,
+      setIndex: nextRound,
+      phaseSecondsLeft: circuit.transitionSeconds,
+      running: true,
+    };
+  }
+
 
   if (session.setIndex + 1 < exercise.sets) {
     return {
