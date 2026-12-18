@@ -57,7 +57,7 @@ try {
   const profile = join(root, "profile");
   await mkdir(profile, { recursive: true });
   edge = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run",
-    "--no-default-browser-check", "--mute-audio", "--autoplay-policy=no-user-gesture-required",
+    "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
     "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
   edge.on("error", error => { browserError = error; });
   let debugPort;
@@ -160,6 +160,7 @@ try {
       break;
     }
     if (Date.now() - lastProgress > 30000) {
+      console.log('STALL UI', await ev(`({running:!!document.querySelector('button[aria-label="Pause workout"]'),text:document.body.innerText.slice(0,3500)})`));
       const media = await ev("Array.from(document.querySelectorAll('video,audio')).map(x=>({src:x.currentSrc,paused:x.paused,time:x.currentTime,ready:x.readyState,error:x.error?.message}))");
       throw Error("Clock stalled: " + JSON.stringify({ session, media }));
     }
