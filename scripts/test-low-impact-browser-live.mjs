@@ -1,0 +1,176 @@
+// Run from the repository root after building the isolated QA preview.
+// node scripts/test-low-impact-browser-live.mjs [--smoke]
+// Set FLEX_QA_BROWSER to an installed Chromium-family browser executable if needed.
+// Never target production; the server and browser profile belong to this test.
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import assert from "node:assert/strict";
+
+const smoke = process.argv.includes("--smoke");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const port = Number(process.env.FLEX_QA_PORT || 18768);
+const origin = "http://127.0.0.1:" + port;
+const browser = process.env.FLEX_QA_BROWSER ||
+  (process.platform === "win32"
+    ? join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft", "Edge", "Application", "msedge.exe")
+    : "chromium");
+const sessionKey = "m3-coach-v2-cardio-qa-session-v1";
+const normalKey = "m3-coach-v2-local-session-v1";
+const root = await mkdtemp(join(tmpdir(), "flex-cardio-live-"));
+let server, edge, socket;
+const expected = ["warmup:0:0"];
+for (let round = 0; round < 3; round++) {
+  for (let movement = 0; movement < 5; movement++) {
+    expected.push(`work:${movement}:${round}`);
+    if (round !== 2 || movement !== 4) {
+      expected.push(`transition:${(movement + 1) % 5}:${round + (movement === 4 ? 1 : 0)}`);
+    }
+  }
+}
+expected.push("cooldown:4:2", "complete:4:2");
+try {
+  // Refuse to attach to another process's preview or the owner's live workout.
+  assert.equal(await fetch(origin).then(() => true).catch(() => false), false, "QA port already in use");
+  server = spawn(process.execPath, [".output/server/index.mjs"], {
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1" },
+    stdio: ["ignore", "inherit", "inherit"]
+  });
+  let serverError, browserError;
+  server.on("error", error => { serverError = error; });
+  let ready = false;
+  for (let i = 0; i < 80; i++) {
+    if (serverError) throw serverError;
+    if ((await fetch(origin + "/v2").catch(() => null))?.ok) { ready = true; break; }
+    await sleep(250);
+  }
+  assert.ok(ready, "Local preview did not start");
+  const audio = await fetch(origin + "/media/marcus-trainer/shoulderMobility.mp3");
+  assert.ok(audio.ok && audio.headers.get("content-type")?.includes("audio"));
+  await audio.arrayBuffer();
+  const video = await fetch(origin + "/api/public/exercise-video?path=%2Fmedia%2Fapproved%2FshoulderMobility.mp4", {
+    headers: { Range: "bytes=0-31" }
+  });
+  assert.equal(video.status, 206);
+  await video.arrayBuffer();
+  const profile = join(root, "profile");
+  await mkdir(profile, { recursive: true });
+  edge = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run",
+    "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
+    "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
+  edge.on("error", error => { browserError = error; });
+  let debugPort;
+  for (let i = 0; i < 80 && !debugPort; i++) {
+    if (browserError) throw browserError;
+    await sleep(250);
+    const info = await readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => null);
+    if (info) debugPort = info.split("\n")[0];
+  }
+  assert.ok(debugPort, "Disposable browser did not start");
+  const pages = await fetch("http://127.0.0.1:" + debugPort + "/json/list").then(r => r.json());
+  socket = new WebSocket(pages.find(page => page.type === "page").webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+  let id = 0;
+  const pending = new Map();
+  socket.onmessage = event => {
+    const message = JSON.parse(event.data);
+    if (pending.has(message.id)) {
+      pending.get(message.id)(message);
+      pending.delete(message.id);
+    }
+  };
+  const call = (method, params = {}) => new Promise((resolve, reject) => {
+    const requestId = ++id;
+    const timeout = setTimeout(() => {
+      pending.delete(requestId);
+      reject(Error("Browser request timed out: " + method));
+    }, 10000);
+    pending.set(requestId, result => { clearTimeout(timeout); resolve(result); });
+    socket.send(JSON.stringify({ id: requestId, method, params }));
+  });
+  const ev = async expression => {
+    const reply = await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (reply.error || reply.result?.exceptionDetails) throw Error(JSON.stringify(reply.error ?? reply.result.exceptionDetails));
+    return reply.result.result.value;
+  };
+  const wait = async (expression, ms = 20000) => {
+    for (let i = 0; i < ms / 250; i++) {
+      if (await ev(expression).catch(() => false)) return;
+      await sleep(250);
+    }
+    throw Error("Timed out: " + expression);
+  };
+  await call("Page.enable");
+  // Synthetic clearance exists ONLY in this new disposable QA browser, never in the owner's account.
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: `try {
+    sessionStorage.setItem('m3-v2-entrance-seen','1');
+    localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
+  } catch {}` });
+  await call("Page.navigate", { url: origin + "/v2?cardio-preview=1" });
+  await wait("[...document.querySelectorAll('option')].some(x=>x.value==='low-impact-follow-along')");
+  await ev("(()=>{const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='low-impact-follow-along'));s.value='low-impact-follow-along';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+  await wait("document.body.innerText.includes('QA preview')");
+  const state = () => ev(`JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})||'{}').session`);
+  const point = await ev(`(()=>{let b=document.querySelector('button[aria-label="Start workout"]');b.scrollIntoView({block:'center'});let r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await call("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+  }
+  await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})||'{}').session?.elapsedSeconds>=2`, 30000);
+  let last = -1, lastProgress = Date.now(), lastReport = 0;
+  const deadline = Date.now() + (smoke ? 120000 : 1500000);
+  const phases = [];
+  let injectedPause = false;
+  while (Date.now() < deadline) {
+    const session = await state();
+    assert.ok(session.elapsedSeconds >= last, "Clock regressed");
+    if (session.elapsedSeconds > last) { last = session.elapsedSeconds; lastProgress = Date.now(); }
+    const key = [session.phase, session.exerciseIndex, session.setIndex].join(":");
+    if (phases.at(-1) !== key) {
+      assert.equal(key, expected[phases.length], "Unexpected phase/round order");
+      phases.push(key);
+      console.log("PHASE", key, session.elapsedSeconds);
+    }
+    if (Date.now() - lastReport >= 10000) {
+      lastReport = Date.now();
+      console.log("HEARTBEAT", session.elapsedSeconds, await ev(`({
+        running: !!document.querySelector('button[aria-label="Pause workout"]'),
+        stage: document.querySelector('[data-testid="coach-motion"] video')?.currentTime
+      })`));
+    }
+    // In smoke mode only, simulate an unexpected browser media pause and
+    // require playback and the clock to recover without a user tap.
+    if (smoke && !injectedPause && session.elapsedSeconds >= 10) {
+      injectedPause = true;
+      await ev(`document.querySelector('[data-testid="coach-motion"] video').pause(); true`);
+      console.log("Injected unexpected video pause at", session.elapsedSeconds);
+    }
+    if (smoke && session.elapsedSeconds >= 45) {
+      assert.equal(session.phase, "warmup");
+      assert.ok(injectedPause, "Unexpected pause was exercised");
+      assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`), null);
+      console.log("PASS 45-second live loop regression test");
+      break;
+    }
+    if (session.phase === "complete") {
+      assert.equal(session.elapsedSeconds, 1180);
+      assert.deepEqual(phases, expected);
+      assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`), null);
+      console.log("PASS full 19:40 live workout and preview isolation");
+      break;
+    }
+    if (Date.now() - lastProgress > 30000) {
+      const media = await ev("Array.from(document.querySelectorAll('video,audio')).map(x=>({src:x.currentSrc,paused:x.paused,time:x.currentTime,ready:x.readyState,error:x.error?.message}))");
+      throw Error("Clock stalled: " + JSON.stringify({ session, media }));
+    }
+    await sleep(500);
+  }
+  const final = await state();
+  assert.ok(smoke ? final.elapsedSeconds >= 45 : final.phase === "complete", "Live QA timed out");
+} finally {
+  socket?.close();
+  edge?.kill();
+  server?.kill();
+  await sleep(500);
+  await rm(root, { recursive: true, force: true }).catch(() => {});
+}
