@@ -57,7 +57,7 @@ try {
   const profile = join(root, "profile");
   await mkdir(profile, { recursive: true });
   edge = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run",
-    "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
+    "--no-default-browser-check", "--mute-audio", "--autoplay-policy=no-user-gesture-required",
     "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
   edge.on("error", error => { browserError = error; });
   let debugPort;
