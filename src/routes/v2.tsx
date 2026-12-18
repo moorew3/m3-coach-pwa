@@ -6,6 +6,7 @@ import {
   RotateCcw, SkipForward, UserRound, Volume2, VolumeX,
 } from "lucide-react";
 import { CoachMotion } from "@/components/CoachMotion";
+import { ActivePhaseClock } from "@/v2/active-phase-clock";
 import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY, PHYSIQUE_GOAL_CHANGED } from "@/components/PhysiqueGoal";
 import { restoreGoalSession } from "@/v2/adaptive-goal-session";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
@@ -112,6 +113,7 @@ function V2Coach() {
   const motionCycle = `${workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase}`;
   const [playingCycle, setPlayingCycle] = useState<string | null>(null);
   const [audioCycle, setAudioCycle] = useState<string | null>(null);
+  const circuitClock = useRef(new ActivePhaseClock());
   const [hydrated, setHydrated] = useState(false);
   const [cardioPreview, setCardioPreview] = useState(false);
   useEffect(() => { setCardioPreview(isCardioPreviewPage()); }, []);
@@ -287,8 +289,21 @@ function V2Coach() {
 
   useEffect(() => {
     if (!session.running || (circuit && (!voiceOn || audioCycle !== motionCycle || (motionPhase && playingCycle !== motionCycle)))) return;
-    const timer = window.setInterval(() => dispatch({ type: "tick" }), 1000);
-    return () => window.clearInterval(timer);
+    if (!circuit) {
+      const timer = window.setInterval(() => dispatch({ type: "tick" }), 1000);
+      return () => window.clearInterval(timer);
+    }
+    // Keep partial active seconds across video buffering/loop events. Still
+    // hold time when sound or matching moving playback is unavailable.
+    const clock = circuitClock.current;
+    clock.activate(motionCycle, performance.now());
+    const timer = window.setInterval(() => {
+      if (clock.sample(performance.now())) dispatch({ type: "tick" });
+    }, 100);
+    return () => {
+      window.clearInterval(timer);
+      clock.hold(performance.now());
+    };
   }, [session.running, circuit, motionPhase, motionCycle, playingCycle, voiceOn, audioCycle]);
 
   useEffect(() => {
