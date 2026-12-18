@@ -48,6 +48,7 @@ export function CoachMotion({
   const [retryAttempt, setRetryAttempt] = useState(0);
   const callbackRef = useRef(onLayerChange);
   callbackRef.current = onLayerChange;
+  const monitorPlayback = Boolean(onPlaybackState);
   const playbackCallback = useRef(onPlaybackState);
   playbackCallback.current = onPlaybackState;
   useEffect(() => {
@@ -93,6 +94,12 @@ export function CoachMotion({
     tryPlay();
     const shortRetry = window.setTimeout(tryPlay, 120);
     const settleRetry = window.setTimeout(tryPlay, 600);
+    // Recover unexpected browser pauses in timed follow-along mode only.
+    // Explicit workout pause disables this effect and its retry timer.
+    const watchdog = monitorPlayback ? window.setInterval(() => {
+      const current = videoRef.current;
+      if (!document.hidden && current?.paused && current.readyState >= 2) tryPlay();
+    }, 750) : undefined;
     const onVisible = () => {
       if (!document.hidden) tryPlay();
     };
@@ -102,9 +109,10 @@ export function CoachMotion({
       cancelled = true;
       window.clearTimeout(shortRetry);
       window.clearTimeout(settleRetry);
+      if (watchdog !== undefined) window.clearInterval(watchdog);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [playing, rate, url, failed, loaded]);
+  }, [playing, rate, url, failed, loaded, monitorPlayback]);
 
   return (
     <div
