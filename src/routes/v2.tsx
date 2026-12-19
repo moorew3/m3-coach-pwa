@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { CoachMotion } from "@/components/CoachMotion";
 import { ActivePhaseClock } from "@/v2/active-phase-clock";
+import { decideSarahCommand, installSarahWorkoutBridge, sarahPublicStatus, type SarahControlState, type SarahPlayer } from "@/v2/sarah-workout-bridge";
 import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY, PHYSIQUE_GOAL_CHANGED } from "@/components/PhysiqueGoal";
 import { restoreGoalSession } from "@/v2/adaptive-goal-session";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
@@ -769,17 +770,17 @@ function V2Coach() {
     );
   };
 
+  const pauseWorkout = () => {
+    stopMarcusTrainer();
+    stopCoachReply();
+    interruptLiveFlex();
+    stopMarcusCue();
+    stopFridayPremiumCue();
+    stopDetailedExerciseSpeech();
+    dispatch({ type: "pause" });
+  };
   const toggleWorkout = () => {
-    if (session.running) {
-      stopMarcusTrainer();
-      stopCoachReply();
-      interruptLiveFlex();
-      stopMarcusCue();
-      stopFridayPremiumCue();
-      stopDetailedExerciseSpeech();
-      dispatch({ type: "pause" });
-      return;
-    }
+    if (session.running) { pauseWorkout(); return; }
 
     if (!presetAllowed()) { setLiveCue("Review your movement permissions first. This preset requires clearance for the exact movements shown."); setShowGoal(true); return; }
     if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) { setLiveCue("Personalized session no longer matches your saved movement permissions. Review your goal settings before starting."); return; }
@@ -790,6 +791,51 @@ function V2Coach() {
     lastDirectedCue.current = "";
     dispatch({ type: "start" });
   };
+
+  // Sarah only controls the existing normal V2 session. The unpublished
+  // cardio QA preview and candidate never accept remote commands.
+  const readSarahState = (): SarahControlState => ({
+    hydrated, preview: cardioPreview || isCardioPreviewPage(), circuit,
+    allowed: presetAllowed() && (!session.workout.id.startsWith("goal-v1:") ||
+      Boolean(restoreGoalSession(session.workout.id, readSavedPhysiqueGoal()))),
+    visible: !document.hidden, activated: navigator.userActivation?.hasBeenActive === true,
+    mediaReady: voiceOn && audioCycle === motionCycle && (!motionPhase || playingCycle === motionCycle),
+    running: session.running, phase: session.phase, index: session.exerciseIndex,
+    exerciseCount: workout.exercises.length, exercise: exercise?.name ?? "Workout",
+    program: workout.title, secondsRemaining: session.phaseSecondsLeft,
+  });
+  const sarahState = useRef(readSarahState);
+  sarahState.current = readSarahState;
+  const sarahPlayer = useRef<SarahPlayer | null>(null);
+  sarahPlayer.current = {
+    status: () => sarahPublicStatus(sarahState.current()),
+    command: async (cmd) => {
+      const before = sarahState.current();
+      const decision = decideSarahCommand(before, cmd);
+      if (!decision.ok || !decision.action) return decision;
+      if (decision.action === "pause") pauseWorkout();
+      else if (decision.action === "start") {
+        // Do not request microphone/camera permissions from a cross-window command.
+        unlockRecordedCoachAudio();
+        lastDirectedCue.current = "";
+        dispatch({ type: "start" });
+      } else {
+        // Move to the next station without falsely recording a completed set.
+        dispatch({ type: "select-exercise", exerciseIndex: before.index + 1 });
+      }
+      for (let i = 0; i < 20; i++) {
+        const after = sarahState.current();
+        if (decision.action === "pause" ? !after.running :
+          decision.action === "start" ? after.running : after.index === before.index + 1) return decision;
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 75));
+      }
+      return {ok:false,error:"Player did not confirm the requested action. Check Flex before retrying."};
+    },
+  };
+  useEffect(() => installSarahWorkoutBridge(window, {
+    status: () => sarahPlayer.current!.status(),
+    command: (command) => sarahPlayer.current!.command(command),
+  }), []);
 
   const skipOpening = () => {
     openingAttempt.current += 1;

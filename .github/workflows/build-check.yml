@@ -68,6 +68,9 @@ jobs:
       - name: Flex hands-free command and recognition lifecycle regression
         run: node scripts/test-flex-voice-control.mjs
 
+      - name: Sarah V2 workout bridge permissions and protocol regression
+        run: node scripts/test-sarah-workout-bridge.mjs
+
       - name: Exercise video range and path safety regression
         run: node scripts/test-exercise-video-range.mjs
 
