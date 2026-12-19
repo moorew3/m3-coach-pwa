@@ -20,6 +20,11 @@ const baselineGitBlobs = {
     "03029cea2be7eb34291e448a433e21eef72a234d",
     // Published V2 fix: selecting an exercise keeps an active session running.
     "369f4c598f335d49186f714536f260898dfcbba6",
+    // Existing low-impact circuit branch: explicit warmup/cooldown, timed round
+    // rotation and circuit-only skip prevention. Reviewed against exact V2
+    // baseline: 6 legacy catalog workouts, 6,254 identical state transitions.
+    // The circuit regression separately locks 19:40, 15 intervals and 14 transitions.
+    "7c55ada1b4fed496b363a994430cb27476c99cde",
   ],
   "src/lib/coach-session.ts": [
     // Original published main branch; the PR CI checks out its merge commit.
