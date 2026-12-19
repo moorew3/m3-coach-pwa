@@ -59,5 +59,11 @@ jobs:
       - name: Exercise video range and path safety regression
         run: node scripts/test-exercise-video-range.mjs
 
+      - name: Follow-along motion progress and phase clock regression
+        run: |
+          node scripts/test-motion-progress-gate.mjs
+          node scripts/test-active-phase-clock.mjs
+          node scripts/test-low-impact-circuit.mjs
+
       - name: 3D asset builder syntax
         run: python3 -m py_compile scripts/assemble-coach-glb.py

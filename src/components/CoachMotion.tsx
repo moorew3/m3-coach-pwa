@@ -6,6 +6,7 @@
  * for the next approved clip. Never substitute a still image for motion.
  */
 import { useEffect, useRef, useState } from "react";
+import { MotionProgressGate } from "../v2/motion-progress-gate";
 
 export function CoachMotion({
   url,
@@ -94,13 +95,23 @@ export function CoachMotion({
     tryPlay();
     const shortRetry = window.setTimeout(tryPlay, 120);
     const settleRetry = window.setTimeout(tryPlay, 600);
-    // Recover unexpected browser pauses in timed follow-along mode only.
-    // Explicit workout pause disables this effect and its retry timer.
+    // In follow-along mode, verify actual timeline progression. A looping
+    // video can fire waiting/stalled without a new playing event; relying on
+    // those events alone freezes the workout at the first clip boundary.
+    const progress = new MotionProgressGate();
+    let nextPlayAttempt = 0;
     const watchdog = monitorPlayback ? window.setInterval(() => {
       const current = videoRef.current;
-      if (!document.hidden && current?.paused && current.readyState >= 2) tryPlay();
-    }, 750) : undefined;
+      if (!current) return;
+      setIsPlaying(progress.sample(current, !document.hidden));
+      if (!document.hidden && current.paused && current.readyState >= 2 &&
+          performance.now() >= nextPlayAttempt) {
+        nextPlayAttempt = performance.now() + 750;
+        tryPlay();
+      }
+    }, 200) : undefined;
     const onVisible = () => {
+      if (monitorPlayback && document.hidden) setIsPlaying(false);
       if (!document.hidden) tryPlay();
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -152,10 +163,10 @@ export function CoachMotion({
               callbackRef.current?.(0, "transition");
               if (playing) void event.currentTarget.play().catch(() => undefined);
             }}
-            onPlaying={() => setIsPlaying(true)}
+            onPlaying={() => { if (!monitorPlayback) setIsPlaying(true); }}
             onPause={() => setIsPlaying(false)}
             onWaiting={() => setIsPlaying(false)}
-            onStalled={() => setIsPlaying(false)}
+            onStalled={() => { if (!monitorPlayback) setIsPlaying(false); }}
             onEnded={() => setIsPlaying(false)}
             onError={() => {
               setFailed(true);
