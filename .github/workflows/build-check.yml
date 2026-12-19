@@ -10,7 +10,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -73,3 +73,11 @@ jobs:
 
       - name: 3D asset builder syntax
         run: python3 -m py_compile scripts/assemble-coach-glb.py
+
+      - name: Full 19:40 live follow-along browser QA
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[full-cardio-qa]')
+        timeout-minutes: 28
+        run: |
+          export FLEX_QA_BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$FLEX_QA_BROWSER"
+          node scripts/test-low-impact-browser-live.mjs

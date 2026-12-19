@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 
 const smoke = process.argv.includes("--smoke");
+const bandReview = process.argv.includes("--band-review");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const port = Number(process.env.FLEX_QA_PORT || 18768);
 const origin = "http://127.0.0.1:" + port;
@@ -54,6 +55,12 @@ try {
   });
   assert.equal(video.status, 206);
   await video.arrayBuffer();
+  if (bandReview) {
+    const candidate = await fetch(origin + "/api/public/exercise-video?path=%2Fmedia%2Fqa%2FbandPullApart-review.mp4", {headers:{Range:"bytes=0-31"}});
+    assert.equal(candidate.status, 206, "Opt-in QA candidate must be staged before build");
+    assert.ok(candidate.headers.get("content-type")?.includes("video/mp4"));
+    await candidate.arrayBuffer();
+  }
   const profile = join(root, "profile");
   await mkdir(profile, { recursive: true });
   edge = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run",
@@ -107,7 +114,7 @@ try {
     sessionStorage.setItem('m3-v2-entrance-seen','1');
     localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
   } catch {}` });
-  await call("Page.navigate", { url: origin + "/v2?cardio-preview=1" });
+  await call("Page.navigate", { url: origin + "/v2?cardio-preview=1" + (bandReview ? "&band-review=1" : "") });
   await wait("[...document.querySelectorAll('option')].some(x=>x.value==='low-impact-follow-along')");
   await ev("(()=>{const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='low-impact-follow-along'));s.value='low-impact-follow-along';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
   await wait("document.body.innerText.includes('QA preview')");
@@ -121,6 +128,7 @@ try {
   const deadline = Date.now() + (smoke ? 120000 : 1500000);
   const phases = [];
   let injectedPause = false;
+  const verifiedBandRounds = new Set();
   while (Date.now() < deadline) {
     const session = await state();
     assert.ok(session.elapsedSeconds >= last, "Clock regressed");
@@ -130,6 +138,10 @@ try {
       assert.equal(key, expected[phases.length], "Unexpected phase/round order");
       phases.push(key);
       console.log("PHASE", key, session.elapsedSeconds);
+    }
+    if (bandReview && session.phase === "work" && session.exerciseIndex === 2 && !verifiedBandRounds.has(session.setIndex)) {
+      const usingCandidate = await ev(`(()=>{const v=document.querySelector('[data-testid="coach-motion"] video');return !!v && decodeURIComponent(v.currentSrc).includes("/media/qa/bandPullApart-review.mp4") && !v.paused && v.currentTime>0})()`);
+      if (usingCandidate) { verifiedBandRounds.add(session.setIndex); console.log("Candidate playback verified in round", session.setIndex + 1); }
     }
     if (Date.now() - lastReport >= 10000) {
       lastReport = Date.now();
@@ -155,6 +167,7 @@ try {
     if (session.phase === "complete") {
       assert.equal(session.elapsedSeconds, 1180);
       assert.deepEqual(phases, expected);
+      if (bandReview) assert.equal(verifiedBandRounds.size, 3, "Candidate must move in each of three band work intervals");
       assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`), null);
       console.log("PASS full 19:40 live workout and preview isolation");
       break;

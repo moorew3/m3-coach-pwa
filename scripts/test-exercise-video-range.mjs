@@ -23,5 +23,8 @@ try {
   for(const path of ["/media/approved/../example.mp4","/media/approved/missing.mp4","/private/key.mp4","/media/approved/.env"]){r=await get(undefined,"GET","http://localhost/api/public/exercise-video?path="+encodeURIComponent(path));assert.equal(r.status,404);}
   assert.equal(urlFor("https://example.com/video.mp4"),"https://example.com/video.mp4");
   assert.equal(urlFor(undefined),undefined);
+  assert.ok(urlFor("/media/qa/bandPullApart-review.mp4").startsWith("/api/public/exercise-video?path="));
+  assert.equal(urlFor("/media/qa/other.mp4"),"/media/qa/other.mp4");
+  r=await get(undefined,"GET","http://localhost/api/public/exercise-video?path="+encodeURIComponent("/media/qa/other.mp4"));assert.equal(r.status,404);
   console.log("PASS: complete response, byte ranges, suffix/open ranges, 416, HEAD, stale If-Range and path protection.");
 }finally{await rm(root,{recursive:true,force:true});}

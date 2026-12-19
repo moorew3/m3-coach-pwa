@@ -16,3 +16,8 @@ QA preview remains explicitly gated (`releaseReady: false`). Successful technica
 
 ## Review
 On a locally built copy with verified media present before build, visit `/v2?cardio-preview=1`, choose Weighted cardio · QA preview, review the movement restrictions and start only with appropriate medical clearance. Preview storage must never overwrite normal workout history. No changes to live application or its hosting were made.
+
+
+## Full-duration and candidate review update
+- The existing build check now runs the real 19:40 browser test when a push commit includes `[full-cardio-qa]`. The normal smoke test remains unchanged. This tests only existing approved footage and does not approve new media or publish the preview.
+- A recovered band pull-apart candidate can be reviewed separately in a private, isolated local build. Put the exact recovered MP4 at `public/media/qa/bandPullApart-review.mp4` (do not commit or publish the unapproved movie or its source URL); build and run `node scripts/test-low-impact-browser-live.mjs --band-review`. The candidate is only selected by the explicit double query `/v2?cardio-preview=1&band-review=1`; it is labelled unapproved. The test demands byte-range support and moving candidate playback in all three band work intervals. Missing media fail closed; the approved source map is unchanged. Record the candidate SHA-256 privately before reviewing and do not mark approved without review.

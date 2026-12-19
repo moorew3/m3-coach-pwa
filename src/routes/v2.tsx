@@ -116,7 +116,12 @@ function V2Coach() {
   const circuitClock = useRef(new ActivePhaseClock());
   const [hydrated, setHydrated] = useState(false);
   const [cardioPreview, setCardioPreview] = useState(false);
-  useEffect(() => { setCardioPreview(isCardioPreviewPage()); }, []);
+  const [bandReview, setBandReview] = useState(false);
+  useEffect(() => {
+    const preview = isCardioPreviewPage();
+    setCardioPreview(preview);
+    setBandReview(preview && new URLSearchParams(window.location.search).get("band-review") === "1");
+  }, []);
   const newPreset = workout.id.startsWith("low-impact-");
   const presetAllowed = () => !newPreset || readSavedPhysiqueGoal().clearance === "cleared";
   useEffect(() => {
@@ -822,12 +827,17 @@ function V2Coach() {
   const glasses = session.mode === "glasses";
   const isFighterMovement = exercise?.category === "boxing" || exercise?.category === "kickboxing";
   const guardClip = isFighterMovement ? coachMotionFor("guardReset") : undefined;
-  const selectedDemo = circuit ? media : splitCoachDemo && preferIndependentDemo ? (recoveredMedia ?? media) : (media ?? recoveredMedia);
+  // A locally staged review candidate is opt-in and never replaces approved media.
+  const reviewBand = circuit && cardioPreview && bandReview && workout.id === LOW_IMPACT_CARDIO.id;
+  const reviewBandPath = "/media/qa/bandPullApart-review.mp4";
+  const usesReviewBand = reviewBand && exercise?.motionKey === "bandPullApart";
+  const circuitMedia = usesReviewBand ? (media ? { ...media, url: reviewBandPath } : undefined) : media;
+  const selectedDemo = circuit ? circuitMedia : splitCoachDemo && preferIndependentDemo ? (recoveredMedia ?? media) : (media ?? recoveredMedia);
   const stageMedia = session.phase === "rest" && guardClip ? guardClip : selectedDemo;
   const stableCoachFraming = exercise?.motionKey === "hamstringCurl";
   const stageUsesRecovered = Boolean(recoveredMedia && stageMedia === recoveredMedia);
   const nextCircuitExercise = session.phase === "warmup" ? workout.exercises[0] : session.phase === "transition" ? exercise : workout.exercises[session.exerciseIndex + 1] ?? (session.setIndex + 1 < (exercise?.sets ?? 0) ? workout.exercises[0] : workout.circuit?.cooldown);
-  const stagePreloadUrl = circuit ? (nextCircuitExercise ? approvedCoachMedia(nextCircuitExercise)?.url : undefined) : isFighterMovement
+  const stagePreloadUrl = circuit ? (reviewBand && nextCircuitExercise?.motionKey === "bandPullApart" ? reviewBandPath : nextCircuitExercise ? approvedCoachMedia(nextCircuitExercise)?.url : undefined) : isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
   const videoPlaying = session.running && (!circuit || voiceOn) && (motionPhase ||
@@ -983,7 +993,9 @@ function V2Coach() {
                 preloadUrl={seekableExerciseVideoUrl(stagePreloadUrl)}
                 className="absolute inset-x-0 top-[90px] bottom-[124px] w-full lg:top-[72px] lg:bottom-[118px]"
                 label={
-                  stageUsesRecovered
+                  usesReviewBand
+                    ? "Unapproved QA review candidate: band pull-apart"
+                    : stageUsesRecovered
                     ? `Independent exercise demonstrator: ${exercise?.name ?? "movement"}`
                     : `Approved exercise video: ${exercise?.name ?? "movement"}`
                 }
@@ -1359,7 +1371,7 @@ function V2Coach() {
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
               {newPreset && <p className="mt-2 text-xs text-amber-200">Only train with clearance for the exact demonstrated positions, resistance, transfers and leg loading. Some clips show standing movements and foot-braced rowing. No jumping does not mean no leg loading.</p>}
-              {circuit && !LOW_IMPACT_CARDIO_DRAFT.releaseReady && <p role="status" className="mt-2 text-xs text-amber-200">Development QA preview: short approved demonstrations loop; continuous choreography has not been released. Review only unless your clinician has cleared every shown movement.</p>}
+              {circuit && !LOW_IMPACT_CARDIO_DRAFT.releaseReady && <p role="status" className="mt-2 text-xs text-amber-200">Development QA preview: short demonstrations loop; continuous choreography has not been released. {reviewBand ? "Band pull-apart uses an unapproved review candidate. " : ""}Review only unless your clinician has cleared every shown movement.</p>}
               <p className="mt-2 text-xs font-bold text-cyan-200" data-testid="session-movement-count">{workout.exercises.length} movements · maximum 6 per session</p>
               <p className="mt-1 text-xs text-white/55">Do the appropriate medically permitted warm-up and cool-down. Other rotation blocks are for separate training days, not additional exercises today.</p>
               <button type="button" onClick={() => { setShowGoal(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100">My physique goal and training program</button>

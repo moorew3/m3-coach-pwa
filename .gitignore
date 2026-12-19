@@ -38,3 +38,6 @@ dist-ssr
 # Build-localized, identity-approved remote media
 /public/media/approved/
 /public/media/marcus/
+
+# Private, unapproved media review assets; never commit these.
+/public/media/qa/
