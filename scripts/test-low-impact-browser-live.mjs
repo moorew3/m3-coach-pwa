@@ -63,7 +63,13 @@ try {
   }
   const profile = join(root, "profile");
   await mkdir(profile, { recursive: true });
-  edge = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run",
+  // Windows can obscure an isolated headless target when the display sleeps.
+  // Prevent that test-fixture interruption; never change production visibility policy.
+  const windowsHeadlessFlags = process.platform === "win32" ? [
+    "--disable-backgrounding-occluded-windows", "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding", "--disable-features=CalculateNativeWinOcclusion"
+  ] : [];
+  edge = spawn(browser, ["--headless=new", "--disable-gpu", ...windowsHeadlessFlags, "--no-first-run",
     "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
     "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
   edge.on("error", error => { browserError = error; });
@@ -109,6 +115,11 @@ try {
     throw Error("Timed out: " + expression);
   };
   await call("Page.enable");
+  if (process.platform === "win32") {
+    const focus = await call("Emulation.setFocusEmulationEnabled", {enabled:true});
+    assert.ok(!focus.error, "Windows QA focus emulation failed: " + JSON.stringify(focus.error));
+    await call("Page.bringToFront");
+  }
   // Synthetic clearance exists ONLY in this new disposable QA browser, never in the owner's account.
   await call("Page.addScriptToEvaluateOnNewDocument", { source: `try {
     sessionStorage.setItem('m3-v2-entrance-seen','1');
@@ -147,7 +158,8 @@ try {
       lastReport = Date.now();
       console.log("HEARTBEAT", session.elapsedSeconds, await ev(`({
         running: !!document.querySelector('button[aria-label="Pause workout"]'),
-        stage: document.querySelector('[data-testid="coach-motion"] video')?.currentTime
+        stage: document.querySelector('[data-testid="coach-motion"] video')?.currentTime,
+        visible: !document.hidden, paused: document.querySelector('[data-testid="coach-motion"] video')?.paused
       })`));
     }
     // In smoke mode only, simulate an unexpected browser media pause and
@@ -173,7 +185,7 @@ try {
       break;
     }
     if (Date.now() - lastProgress > 30000) {
-      console.log('STALL UI', await ev(`({running:!!document.querySelector('button[aria-label="Pause workout"]'),text:document.body.innerText.slice(0,3500)})`));
+      console.log('STALL UI', await ev(`({running:!!document.querySelector('button[aria-label="Pause workout"]'),visibility:document.visibilityState,focused:document.hasFocus(),text:document.body.innerText.slice(0,3500)})`));
       const media = await ev("Array.from(document.querySelectorAll('video,audio')).map(x=>({src:x.currentSrc,paused:x.paused,time:x.currentTime,ready:x.readyState,error:x.error?.message}))");
       throw Error("Clock stalled: " + JSON.stringify({ session, media }));
     }
