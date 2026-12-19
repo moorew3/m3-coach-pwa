@@ -3,11 +3,10 @@
  * ------------------------------------------------------------------
  * Exact movement clips recovered from the original Lovable workout project.
  *
- * These are NOT promoted to canonical coach-identity assets. They are a
- * second-tier movement reference: the exercise mechanics were previously
- * reviewed as usable, while the actor's identity was not consistently the
- * locked coach. V2 may show these as "Motion demo" rather than going blank
- * or falling back to a static board.
+ * The owner allows different athletes to demonstrate exercises while Flex
+ * stays the same personal coach. These previously reviewed movement clips
+ * remain independent athlete demonstrations, NOT canonical coach-identity
+ * assets. Preserve exact movement matching and existing approved media.
  *
  * Priority remains:
  *   1. canonical identity-approved coach clip

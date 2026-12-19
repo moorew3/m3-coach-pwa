@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { CoachMotion } from "@/components/CoachMotion";
 import { ActivePhaseClock } from "@/v2/active-phase-clock";
+import { exerciseDemoRole, exerciseDemoLabel, coachPresenceDuringDemo } from "@/v2/exercise-demo-role";
 import { decideSarahCommand, installSarahWorkoutBridge, sarahPublicStatus, type SarahControlState, type SarahPlayer } from "@/v2/sarah-workout-bridge";
 import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY, PHYSIQUE_GOAL_CHANGED } from "@/components/PhysiqueGoal";
 import { restoreGoalSession } from "@/v2/adaptive-goal-session";
@@ -882,6 +883,8 @@ function V2Coach() {
   const stageMedia = session.phase === "rest" && guardClip ? guardClip : selectedDemo;
   const stableCoachFraming = exercise?.motionKey === "hamstringCurl";
   const stageUsesRecovered = Boolean(recoveredMedia && stageMedia === recoveredMedia);
+  // Different athletes may demonstrate the movement; never relabel them as Flex.
+  const stageDemoRole = exerciseDemoRole({ reviewCandidate: usesReviewBand, recovered: stageUsesRecovered });
   const nextCircuitExercise = session.phase === "warmup" ? workout.exercises[0] : session.phase === "transition" ? exercise : workout.exercises[session.exerciseIndex + 1] ?? (session.setIndex + 1 < (exercise?.sets ?? 0) ? workout.exercises[0] : workout.circuit?.cooldown);
   const stagePreloadUrl = circuit ? (reviewBand && nextCircuitExercise?.motionKey === "bandPullApart" ? reviewBandPath : nextCircuitExercise ? approvedCoachMedia(nextCircuitExercise)?.url : undefined) : isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
@@ -896,6 +899,7 @@ function V2Coach() {
   // Prefer existing audited video demonstrations over procedural motion in split mode.
   // Do not remove the original rig or change first-person/glasses behavior.
   const realTimeRigReady = !circuit && (glasses || (showCoach && !splitCoachDemo)) && hasApprovedRealTimeCoach(exercise?.motionKey);
+  const stageShowsVideo = Boolean(showCoach && !realTimeRigReady && stageMedia);
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
     speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking || replySpeaking,
@@ -972,7 +976,7 @@ function V2Coach() {
           data-flex-presence={flexPresence}
           className="mt-2 flex min-h-10 items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/35 px-3 text-xs"
         >
-          <span className="font-black text-cyan-200">{splitCoachDemo && flexPresence === "demonstrating" ? "Flex · Coaching" : FLEX_PRESENCE_LABEL[flexPresence]}</span>
+          <span className="font-black text-cyan-200">{coachPresenceDuringDemo({ presence: flexPresence, splitCoachDemo, stageShowsVideo, role: stageDemoRole }) ?? FLEX_PRESENCE_LABEL[flexPresence]}</span>
           <span className="text-white/50">Voice · {FLEX_VOICE_NAME}</span>
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-300/25 bg-cyan-300/[.07] px-4 py-3">
@@ -1027,7 +1031,7 @@ function V2Coach() {
               visible={!circuit && showCoach && session.phase !== "complete" && (showTalkingFace || !stageMedia)}
             />
             {realTimeRigReady && <M3GymRenderer session={session} />}
-            {showCoach && !realTimeRigReady && stageMedia && (
+            {stageShowsVideo && stageMedia && (
               <CoachMotion
                 key={circuit ? motionCycle : stageMedia.url}
                 url={seekableExerciseVideoUrl(stageMedia.url)}
@@ -1038,13 +1042,7 @@ function V2Coach() {
                 onPlaybackState={circuit ? (playing) => setPlayingCycle(current => playing ? motionCycle : current === motionCycle ? null : current) : undefined}
                 preloadUrl={seekableExerciseVideoUrl(stagePreloadUrl)}
                 className="absolute inset-x-0 top-[90px] bottom-[124px] w-full lg:top-[72px] lg:bottom-[118px]"
-                label={
-                  usesReviewBand
-                    ? "Unapproved QA review candidate: band pull-apart"
-                    : stageUsesRecovered
-                    ? `Independent exercise demonstrator: ${exercise?.name ?? "movement"}`
-                    : `Approved exercise video: ${exercise?.name ?? "movement"}`
-                }
+                label={exerciseDemoLabel(stageDemoRole, exercise?.name ?? "movement")}
               />
             )}
             {showCoach && !realTimeRigReady && !stageMedia && (
@@ -1091,7 +1089,7 @@ function V2Coach() {
             <div className="pointer-events-none absolute inset-x-0 top-0 z-[4] p-3">
               <div className="max-w-[min(80%,450px)] rounded-xl bg-black/60 p-3 backdrop-blur-sm">
                 <p className="text-[10px] font-black uppercase tracking-[.22em] text-cyan-300">
-                  {splitCoachDemo && showCoach ? "Flex coaching · Exercise demo" : viewpoint.label} · {session.phase}
+                  {stageShowsVideo && stageDemoRole !== "flex" ? "Athlete demo · Flex coaching" : splitCoachDemo && showCoach ? "Flex coaching · Exercise demo" : viewpoint.label} · {session.phase}
                 </p>
                 <h2 className="mt-1 text-xl font-black uppercase leading-tight sm:text-2xl">
                   {stageTitle}
@@ -1173,7 +1171,7 @@ function V2Coach() {
                     <img src={athletePortrait} alt="Your approved athlete avatar" className="size-11 rounded-xl border border-white/20 object-cover object-top" />
                   )}
                   <p className="max-w-28 text-[10px] font-black leading-tight text-white/75">
-                    {athletePortrait ? "Your coach + your athlete" : "Original M3 coach"}
+                    {athletePortrait ? "Flex · Coach + your athlete" : "Flex · Your coach"}
                   </p>
                 </div>
                 <button
@@ -1252,7 +1250,7 @@ function V2Coach() {
               <section className="rounded-3xl border border-cyan-300/20 bg-cyan-300/[.04] p-3">
                 <p className="text-[10px] font-black uppercase tracking-[.18em] text-cyan-200">Flex · Personal coach</p>
                 <a href="/demo-library" target="_blank" rel="noopener noreferrer" className="mt-3 flex min-h-11 items-center justify-center rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-xs font-black text-cyan-100" onClick={(event) => { if (session.running) { event.preventDefault(); setLiveCue("Pause the workout before browsing the library."); } }}>Browse 57 cinematic-style video previews (new tab)</a>
-                {splitCoachDemo && recoveredMedia && media && <button type="button" aria-pressed={preferIndependentDemo} onClick={() => setPreferIndependentDemo(value=>!value)} disabled={session.running} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">{preferIndependentDemo ? "Use original approved Flex clip" : "Use existing independent movement demo"}</button>}
+                {splitCoachDemo && recoveredMedia && media && <button type="button" aria-pressed={preferIndependentDemo} onClick={() => setPreferIndependentDemo(value=>!value)} disabled={session.running} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">{preferIndependentDemo ? "Switch to approved Flex demonstration" : "Use reviewed athlete demonstration"}</button>}
                 {candidatePreview && <div className="mt-3 rounded-xl border border-white/15 bg-black/30 p-3" data-testid="session-demo-review">
                   <p className="text-xs font-bold text-cyan-100">{candidatePreview.credit ? "Filmed reference" : "Cinematic candidate"} · {candidatePreview.name}</p>
                   {candidatePreview.credit && <a href={candidatePreview.creditUrl} target="_blank" rel="noopener noreferrer" className="mt-1 block text-[11px] text-cyan-200 underline">{candidatePreview.credit}</a>}
@@ -1260,7 +1258,7 @@ function V2Coach() {
                   <button type="button" disabled={session.running} aria-expanded={previewOpen} onClick={() => {setPreviewExerciseId(previewOpen ? null : exercise.id);}} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">{previewOpen ? "Close candidate review" : "Preview matching candidate"}</button>
                   {previewOpen && <video key={candidatePreview.slug} src={seekableExerciseVideoUrl(candidatePreview.url)} controls muted playsInline loop preload="metadata" className="mt-2 aspect-video w-full rounded-lg bg-black object-contain" aria-label={candidatePreview.name + " review only"} />}
                 </div>}
-                <p className="mt-1 text-xs leading-relaxed text-white/65">Flex explains, motivates and guides the session. Audited videos demonstrate the exercises. Existing approved clips are preserved; missing videos are never replaced with unrelated movements.</p>
+                <p className="mt-1 text-xs leading-relaxed text-white/65">Flex remains your coach and voice. Reviewed athletes may demonstrate the exact prescribed exercise. Different athletes never change the coach; unrelated movements and unreviewed clips are not substituted.</p>
                 <button type="button" aria-pressed={splitCoachDemo} onClick={() => setSplitCoachDemo((value) => !value)} className={`mt-3 min-h-11 w-full rounded-xl border px-3 text-xs font-black ${splitCoachDemo ? "border-cyan-300 bg-cyan-300/15 text-cyan-100" : "border-white/15 bg-black/40 text-white/80"}`}>
                   {splitCoachDemo ? "Video demonstrations · active (switch to original rig)" : "Original rig · active (switch to video demonstrations)"}
                 </button>
@@ -1417,7 +1415,7 @@ function V2Coach() {
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
               {newPreset && <p className="mt-2 text-xs text-amber-200">Only train with clearance for the exact demonstrated positions, resistance, transfers and leg loading. Some clips show standing movements and foot-braced rowing. No jumping does not mean no leg loading.</p>}
-              {circuit && !LOW_IMPACT_CARDIO_DRAFT.releaseReady && <p role="status" className="mt-2 text-xs text-amber-200">Development QA preview: short demonstrations loop; continuous choreography has not been released. {reviewBand ? "Band pull-apart uses an unapproved review candidate. " : ""}Review only unless your clinician has cleared every shown movement.</p>}
+              {circuit && !LOW_IMPACT_CARDIO_DRAFT.releaseReady && <p role="status" className="mt-2 text-xs text-amber-200">Development QA preview: short demonstrations loop; continuous choreography has not been released. {reviewBand ? "Band pull-apart uses an independent athlete candidate for review. " : ""}Review only unless your clinician has cleared every shown movement.</p>}
               <p className="mt-2 text-xs font-bold text-cyan-200" data-testid="session-movement-count">{workout.exercises.length} movements · maximum 6 per session</p>
               <p className="mt-1 text-xs text-white/55">Do the appropriate medically permitted warm-up and cool-down. Other rotation blocks are for separate training days, not additional exercises today.</p>
               <button type="button" onClick={() => { setShowGoal(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100">My physique goal and training program</button>

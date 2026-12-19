@@ -53,6 +53,9 @@ jobs:
       - name: Session demo review safety and matching regression
         run: node scripts/test-session-demo-preview.mjs
 
+      - name: Independent athlete cast and fixed Flex coach role regression
+        run: node scripts/test-exercise-demo-role.mjs
+
       - name: Adaptive personal session regression
         run: node scripts/test-adaptive-goal-session.mjs
 
