@@ -1,23 +1,21 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import ts from "typescript";
-const js=ts.transpileModule(await readFile("src/v2/coach-reply-speech.ts","utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
-class Speech extends EventTarget {
-  voices=[]; paused=false; utterance=null; behavior="start"; calls=0;
-  getVoices(){return this.voices;}
-  cancel(){this.utterance=null;}
-  resume(){this.paused=false;}
-  speak(u){this.calls++;this.utterance=u;if(this.behavior==="start")queueMicrotask(()=>u.onstart?.());if(this.behavior==="error")queueMicrotask(()=>u.onerror?.());}
-}
-const synth=new Speech();
-globalThis.window={speechSynthesis:synth,SpeechSynthesisUtterance:class{constructor(text){this.text=text}},setTimeout,clearTimeout};
-const {speakCoachReplyWhenReady:speak,stopCoachReply:stop,coachReplySpeaking:isSpeaking}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
-const local={name:"David",lang:"en-US",localService:true};
-const remote={name:"Cloud",lang:"en-US",localService:false};
-let result=speak("Test",true);synth.voices=[remote,local];synth.dispatchEvent(new Event("voiceschanged"));
-assert.equal(await result,"started");assert.equal(synth.utterance.voice,local);assert.equal(isSpeaking(),true);synth.utterance.onend();assert.equal(isSpeaking(),false);
-synth.behavior="error";assert.equal(await speak("Test",true),"failed");
-synth.voices=[remote];const before=synth.calls;assert.equal(await speak("Test",true),"unavailable");assert.equal(synth.calls,before);
-synth.voices=[];result=speak("Test",true);stop();assert.equal(await result,"cancelled");synth.voices=[local];synth.dispatchEvent(new Event("voiceschanged"));assert.equal(synth.calls,before);
-synth.behavior="silent";assert.equal(await speak("Test",true),"failed");assert.equal(isSpeaking(),false);
-console.log("PASS: delayed voice discovery, local-only selection, start/end, failure, cancellation, and no-start timeout.");
+import {readFile} from "node:fs/promises";
+import {stripTypeScriptTypes} from "node:module";
+const source=await readFile("src/v2/coach-reply-speech.ts","utf8");
+const module=await import("data:text/javascript;base64,"+Buffer.from(stripTypeScriptTypes(source)).toString("base64"));
+let calls=0;
+globalThis.window={speechSynthesis:{speak(){calls++;throw Error("Unapproved system voice")}},SpeechSynthesisUtterance:class{constructor(){calls++;}}};
+assert.equal(module.canSpeakCoachReply(),false);
+assert.equal(await module.speakCoachReplyWhenReady("Dynamic answer",true),"unavailable");
+assert.equal(module.speakCoachReply("Dynamic answer",false),false);
+assert.equal(module.coachReplySpeaking(),false);
+assert.equal(module.coachReplySpeechActive(),false);
+module.stopCoachReply();
+assert.equal(calls,0);
+const route=await readFile("src/routes/v2.tsx","utf8");
+assert.doesNotMatch(route,/speakCoachReplyWhenReady|<LiveFlexProvider|Show optional talking-face inset|temporary device voice/);
+assert.match(route,/playMarcusTrainer\(exercise.motionKey, part\)/);
+assert.match(route,/Unrecorded answers appear as text/);
+const did=await readFile("src/v2/did-flex-avatar.tsx","utf8");
+assert.doesNotMatch(did,/boxingStance\.mp4/);
+console.log("PASS: system/browser TTS not invoked; Marcus recording path retained; no unverified talking inset or unrelated boxing footage.");

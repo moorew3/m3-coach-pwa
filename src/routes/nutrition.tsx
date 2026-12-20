@@ -1,4 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { HealthPanel } from "@/components/HealthPanel";
 import { useState } from "react";
 import { Droplets, Plus, Star, Trash2 } from "lucide-react";
 import {
@@ -17,7 +18,7 @@ import { nutritionCoachSnapshot } from "@/lib/nutrition-coach";
 export const Route = createFileRoute("/nutrition")({
   head: () => ({
     meta: [
-      { title: "Nutrition — 22-Day Arm Growth Tracker" },
+      { title: "Health — M3 Flex" },
       {
         name: "description",
         content:
@@ -91,8 +92,14 @@ function Nutrition() {
 
   return (
     <main className="px-4 pt-6">
-      <h1 className="text-3xl font-bold">Nutrition</h1>
+      <h1 className="text-3xl font-bold">Health</h1>
       <p className="mt-1 text-sm text-muted-foreground">Today · {date}</p>
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <Link to="/progress" className="tap-target rounded-xl bg-elevated p-3 text-center text-sm font-semibold">Measurements &amp; photos</Link>
+        <Link to="/v2" className="tap-target rounded-xl bg-elevated p-3 text-center text-sm font-semibold">Goals &amp; movement permissions</Link>
+      </div>
+      <details className="surface-card mt-4 rounded-2xl p-4"><summary className="cursor-pointer font-bold">Activity &amp; device data</summary><HealthPanel /></details>
+      <h2 className="mt-6 text-xl font-bold">Nutrition &amp; hydration</h2>
 
       <section
         data-testid="nutrition-coach"

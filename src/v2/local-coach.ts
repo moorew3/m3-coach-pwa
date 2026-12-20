@@ -20,7 +20,7 @@ export function localCoachReply(message: string, context: LocalCoachContext): st
   const q = message.toLowerCase().trim();
   const exercise = context.exercise || "this exercise";
   const prior = [...(context.dialogue ?? [])].reverse().find(line => line.startsWith("Flex: "))?.slice(6);
-  if (/chest pain|chest pressure|faint|shortness of breath|can't breathe|cannot breathe/.test(q))
+  if (/chest pain|chest pressure|faint|shortness of breath|breathless|can['’]t breathe|cannot breathe/.test(q))
     return "Stop exercising. If you have chest pain, fainting, or severe breathing trouble, seek emergency medical help now.";
   if (/pain|hurt|numb|dizz|injur|sharp|swelling/.test(q))
     return "Stop the movement if it hurts or you feel dizzy or numb. Do not push through concerning symptoms. Get appropriate medical advice before resuming.";

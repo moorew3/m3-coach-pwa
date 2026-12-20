@@ -33,7 +33,7 @@ import { SubstitutionSelect } from "@/components/SubstitutionSelect";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Today — Arm Growth & Conditioning Tracker" },
+      { title: "Home — M3 Flex" },
       {
         name: "description",
         content:
@@ -107,13 +107,19 @@ function Today() {
         <p className="text-sm font-semibold uppercase tracking-widest text-primary">
           Willie Moore III
         </p>
-        <h1 className="text-3xl font-bold">Arm Growth &amp; Conditioning</h1>
+        <h1 className="text-3xl font-bold">M3 Flex</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Day {day} · Week {weekOfDay(day)} · {plan.weekday} · {plan.title}
           {mounted ? ` · ${dayDateLabel(state, day)}` : ""}
         </p>
       </header>
-
+      <div className="mb-5 grid gap-2">
+        <Link to="/v2" className="tap-target flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 font-bold text-primary-foreground"><Play className="size-5"/> Train with Flex</Link>
+        <div className="grid grid-cols-2 gap-2">
+          <Link to="/program" className="tap-target rounded-xl bg-elevated p-3 text-center text-sm font-semibold">Training program</Link>
+          <Link to="/settings" className="tap-target rounded-xl bg-elevated p-3 text-center text-sm font-semibold">Settings</Link>
+        </div>
+      </div>
       <section className="surface-card relative mb-5 overflow-hidden rounded-2xl">
         <button
           type="button"

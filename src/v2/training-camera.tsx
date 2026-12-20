@@ -143,8 +143,8 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
         manual
           ? "absolute inset-0 z-[2] overflow-hidden bg-[#060b10]"
           : visible && isOn
-            ? "absolute bottom-[94px] right-3 z-[6] h-[198px] w-[47%] max-w-[270px] overflow-hidden rounded-2xl border-2 border-cyan-300/60 bg-black shadow-2xl sm:h-[220px]"
-            : "absolute bottom-[94px] right-3 z-[6]"
+            ? "relative mx-auto h-[180px] w-full max-w-[360px] overflow-hidden rounded-xl bg-black sm:h-[210px]"
+            : "relative flex justify-center px-2 pb-2"
       }
       data-testid="v2-camera-tracker"
       data-camera-status={cam.status}

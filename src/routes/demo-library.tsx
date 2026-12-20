@@ -2,6 +2,7 @@ import { seekableExerciseVideoUrl } from "@/lib/exercise-video-url";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import manifest from "@/data/cinematic-preview-manifest.json";
+import { PremiumNav } from "@/components/PremiumNav";
 import { COACH_REFERENCE } from "@/data/coach-identity";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { approvedCoachMedia } from "@/v2/approved-coach-media";
@@ -32,7 +33,7 @@ function CandidateLibrary({ back }: { back: () => void }) {
   return (
     <main className="min-h-dvh bg-[#080b0f] px-4 py-6 text-white">
       <div className="mx-auto max-w-6xl">
-        <a href="/v2" className="text-sm font-bold text-cyan-300">← Back to Flex coaching</a>
+        <PremiumNav current="/demo-library" />
         <h1 className="mt-4 text-3xl font-black">Exercise videos awaiting review</h1>
         <button type="button" onClick={back} className="mt-3 min-h-11 rounded-xl border border-cyan-300/30 px-4 text-sm font-bold text-cyan-100">Back to reviewed demonstrations</button>
         <p className="mt-2 text-sm text-white/70">{manifest.items.length} cinematic-style candidate videos · Native 720p · Independent demonstrators</p>
@@ -111,7 +112,7 @@ function ReviewedLibrary({openCandidates}: {openCandidates:()=>void}) {
   const roleLabel = (d: ReviewedDemo) => d.role === "flex" ? "Approved Flex clip" : "Reviewed independent athlete";
   return <main className="min-h-dvh bg-[#080b0f] px-4 py-6 text-white">
     <div className="mx-auto max-w-6xl">
-      <a href="/v2" className="text-sm font-bold text-cyan-300">← Back to Flex coaching</a>
+      <PremiumNav current="/demo-library" />
       <header className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <img src={COACH_REFERENCE} alt="Flex, your approved personal coach" className="h-16 w-16 shrink-0 rounded-xl border border-cyan-300/25 object-cover object-top" />

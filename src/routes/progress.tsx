@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { Undo2 } from "lucide-react";
+import { FlexWorkoutHistory } from "@/components/FlexWorkoutHistory";
 import { ShareWorkout } from "@/components/ShareWorkout";
 import {
   MEASUREMENT_FIELDS,
@@ -28,7 +29,7 @@ import {
 export const Route = createFileRoute("/progress")({
   head: () => ({
     meta: [
-      { title: "Progress — 22-Day Arm Growth Tracker" },
+      { title: "Progress — M3 Flex" },
       {
         name: "description",
         content:
@@ -168,6 +169,7 @@ function Progress() {
         {completedCount(state)} of {TOTAL_DAYS} days complete
       </p>
 
+      <FlexWorkoutHistory />
       <section
         data-testid="coach-memory-overview"
         className="mt-5 rounded-2xl border border-primary/30 bg-primary/5 p-4"

@@ -291,23 +291,14 @@ export function DidFlexAvatar({
         className={`absolute right-3 top-[104px] z-20 w-[min(42vw,240px)] overflow-hidden rounded-2xl border border-cyan-300/30 bg-[#0a1118] shadow-2xl ${visible ? "opacity-100" : "pointer-events-none opacity-0"}`}
       >
         <div className="relative aspect-[3/4] bg-[#0a1118]">
-          <video
-            src="/media/approved/boxingStance.mp4"
-            poster={COACH_REFERENCE}
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="metadata"
-            aria-label="Previously approved recorded Flex coach movement preview"
-            className="h-full w-full object-cover object-top"
-          />
+          <img src={COACH_REFERENCE} alt="Flex coach portrait"
+            className="h-full w-full object-cover object-top" />
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/80 to-transparent px-2 pb-2 pt-8">
             <p className="text-[10px] font-black uppercase text-cyan-200">Flex · Marcus coach mode</p>
             <p className="mt-1 text-[10px] leading-snug text-white/80">
               D-ID live face is not authorized. Your actual workout demos, spoken coaching, and voice controls remain available.
             </p>
-            <p className="mt-1 text-[9px] text-white/50">Recorded movement preview — not live lip-sync.</p>
+            <p className="mt-1 text-[9px] text-white/50">Still portrait — live lip-sync unavailable.</p>
           </div>
         </div>
         <button
