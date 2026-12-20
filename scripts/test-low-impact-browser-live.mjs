@@ -1,5 +1,5 @@
 // Run from the repository root after building the isolated QA preview.
-// node scripts/test-low-impact-browser-live.mjs [--smoke]
+// node scripts/test-low-impact-browser-live.mjs [--smoke | --band-review | --athlete-cast]
 // Set FLEX_QA_BROWSER to an installed Chromium-family browser executable if needed.
 // Never target production; the server and browser profile belong to this test.
 import { spawn } from "node:child_process";
@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 
 const smoke = process.argv.includes("--smoke");
-const bandReview = process.argv.includes("--band-review");
+const castReview = process.argv.includes("--athlete-cast");
+const bandReview = castReview || process.argv.includes("--band-review");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const port = Number(process.env.FLEX_QA_PORT || 18768);
 const origin = "http://127.0.0.1:" + port;
@@ -125,74 +126,126 @@ try {
     sessionStorage.setItem('m3-v2-entrance-seen','1');
     localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
   } catch {}` });
-  await call("Page.navigate", { url: origin + "/v2?cardio-preview=1" + (bandReview ? "&band-review=1" : "") });
-  await wait("[...document.querySelectorAll('option')].some(x=>x.value==='low-impact-follow-along')");
-  await ev("(()=>{const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='low-impact-follow-along'));s.value='low-impact-follow-along';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
-  await wait("document.body.innerText.includes('QA preview')");
-  const state = () => ev(`JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})||'{}').session`);
-  const point = await ev(`(()=>{let b=document.querySelector('button[aria-label="Start workout"]');b.scrollIntoView({block:'center'});let r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await call("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+  if (castReview) {
+    // Use only a disposable browser. Seed a late warmup-independent checkpoint
+    // to test the athlete boundary, not the full-duration workout.
+    const path = origin + "/v2?cardio-preview=1";
+    const state = () => ev(`JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})||'{}').session`);
+    const identity = () => ev(`(()=>{const p=document.querySelector('img[alt="Flex, your approved personal coach"]');const s=document.querySelector('[data-flex-presence]');return {portrait:p?.getAttribute('src'),loaded:!!p?.naturalWidth,voice:s?.textContent.split('Voice')[1]?.trim(),label:document.querySelector('[data-testid="coach-motion"]')?.getAttribute('aria-label'),visible:document.querySelector('section h2')?.parentElement?.innerText}})()`);
+    const awaitReady = () => wait("document.body.innerText.includes('QA preview') && !!document.querySelector('[data-testid=coach-motion]')");
+    const buttonStart = async () => {
+      const point = await ev(`(()=>{let b=document.querySelector('button[aria-label="Start workout"]');b.scrollIntoView({block:'center'});let r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      for (const type of ["mousePressed","mouseReleased"]) await call("Input.dispatchMouseEvent",{type,...point,button:"left",clickCount:1});
+    };
+    await call("Page.navigate",{url:path});
+    await wait("[...document.querySelectorAll('option')].some(x=>x.value==='low-impact-follow-along')");
+    await ev("(()=>{const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='low-impact-follow-along'));s.value='low-impact-follow-along';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+    await awaitReady();
+    await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})||'{}').workoutId==='low-impact-follow-along'`);
+    const seed = async () => ev(`(()=>{const p=JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)}));p.session={...p.session,phase:'work',exerciseIndex:2,setIndex:0,elapsedSeconds:300,phaseSecondsLeft:40,running:false};localStorage.setItem(${JSON.stringify(sessionKey)},JSON.stringify(p));return true})()`);
+    await seed();
+    await call("Page.navigate",{url:path});
+    await wait("document.querySelector('[data-testid=coach-motion]')?.getAttribute('aria-label')==='Approved Flex demonstration: Band pull-aparts'");
+    await wait("document.querySelector('img[alt=\"Flex, your approved personal coach\"]')?.naturalWidth>0");
+    const approved=await identity();
+    assert.ok(approved.portrait && approved.loaded && /Marcus/.test(approved.voice),JSON.stringify(approved));
+    assert.match(await ev("document.querySelector('[data-testid=coach-motion]').getAttribute('data-url')"),/bandPullApart/i);
+    assert.ok(!(await ev("document.querySelector('[data-testid=coach-motion]').getAttribute('data-url')")).includes('/media/qa/'));
+    console.log("PASS original approved band demonstration; Flex identity and voice present",approved.voice);
+    await seed();
+    await call("Page.navigate",{url:path+"&band-review=1"});
+    await wait("document.querySelector('[data-testid=coach-motion]')?.getAttribute('aria-label')==='Independent athlete demonstration (review only): Band pull-aparts'");
+    await wait("/athlete demo/i.test(document.body.innerText) && /flex coaching/i.test(document.body.innerText)");
+    await wait("document.querySelector('img[alt=\"Flex, your approved personal coach\"]')?.naturalWidth>0");
+    const candidate=await identity();
+    assert.equal(candidate.portrait,approved.portrait);
+    assert.equal(candidate.voice,approved.voice);
+    await buttonStart();
+    await wait("(()=>{const v=document.querySelector('[data-testid=coach-motion] video');return !!v && decodeURIComponent(v.currentSrc).includes('/media/qa/bandPullApart-review.mp4') && !v.paused && v.muted && v.currentTime>0})()",30000);
+    await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})||'{}').session.elapsedSeconds>=303`,30000);
+    assert.equal((await state()).exerciseIndex,2);
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`),null);
+    console.log("PASS actual alternate athlete moving/muted, same Flex portrait and voice, advancing timer, normal history isolated");
+    await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await wait("/athlete demo/i.test(document.body.innerText) && /flex coaching/i.test(document.body.innerText)");
+    assert.ok(await ev("document.documentElement.scrollWidth<=window.innerWidth+1"),"Phone UI horizontal overflow");
+    assert.equal((await identity()).portrait,approved.portrait);
+    console.log("PASS phone viewport coach/athlete distinction without horizontal overflow");
+    await call("Page.navigate",{url:origin+"/v2"});
+    await wait("!!document.querySelector('img[alt=\"Flex, your approved personal coach\"]') && document.querySelectorAll('select option').length>2");
+    assert.equal(await ev("[...document.querySelectorAll('option')].some(x=>x.value==='low-impact-follow-along')"),false);
+    assert.equal(await ev("document.querySelector('[data-testid=coach-motion]')?.getAttribute('data-url')?.includes('/media/qa/')||false"),false);
+    console.log("PASS normal route does not offer the unreleased cardio or select candidate");
+  } else {
+    await call("Page.navigate", { url: origin + "/v2?cardio-preview=1" + (bandReview ? "&band-review=1" : "") });
+    await wait("[...document.querySelectorAll('option')].some(x=>x.value==='low-impact-follow-along')");
+    await ev("(()=>{const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='low-impact-follow-along'));s.value='low-impact-follow-along';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()");
+    await wait("document.body.innerText.includes('QA preview')");
+    const state = () => ev(`JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})||'{}').session`);
+    const point = await ev(`(()=>{let b=document.querySelector('button[aria-label="Start workout"]');b.scrollIntoView({block:'center'});let r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await call("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+    }
+    await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})||'{}').session?.elapsedSeconds>=2`, 30000);
+    let last = -1, lastProgress = Date.now(), lastReport = 0;
+    const deadline = Date.now() + (smoke ? 120000 : 1500000);
+    const phases = [];
+    let injectedPause = false;
+    const verifiedBandRounds = new Set();
+    while (Date.now() < deadline) {
+      const session = await state();
+      assert.ok(session.elapsedSeconds >= last, "Clock regressed");
+      if (session.elapsedSeconds > last) { last = session.elapsedSeconds; lastProgress = Date.now(); }
+      const key = [session.phase, session.exerciseIndex, session.setIndex].join(":");
+      if (phases.at(-1) !== key) {
+        assert.equal(key, expected[phases.length], "Unexpected phase/round order");
+        phases.push(key);
+        console.log("PHASE", key, session.elapsedSeconds);
+      }
+      if (bandReview && session.phase === "work" && session.exerciseIndex === 2 && !verifiedBandRounds.has(session.setIndex)) {
+        const usingCandidate = await ev(`(()=>{const v=document.querySelector('[data-testid="coach-motion"] video');return !!v && decodeURIComponent(v.currentSrc).includes("/media/qa/bandPullApart-review.mp4") && !v.paused && v.currentTime>0})()`);
+        if (usingCandidate) { verifiedBandRounds.add(session.setIndex); console.log("Candidate playback verified in round", session.setIndex + 1); }
+      }
+      if (Date.now() - lastReport >= 10000) {
+        lastReport = Date.now();
+        console.log("HEARTBEAT", session.elapsedSeconds, await ev(`({
+          running: !!document.querySelector('button[aria-label="Pause workout"]'),
+          stage: document.querySelector('[data-testid="coach-motion"] video')?.currentTime,
+          visible: !document.hidden, paused: document.querySelector('[data-testid="coach-motion"] video')?.paused
+        })`));
+      }
+      // In smoke mode only, simulate an unexpected browser media pause and
+      // require playback and the clock to recover without a user tap.
+      if (smoke && !injectedPause && session.elapsedSeconds >= 10) {
+        injectedPause = true;
+        await ev(`document.querySelector('[data-testid="coach-motion"] video').pause(); true`);
+        console.log("Injected unexpected video pause at", session.elapsedSeconds);
+      }
+      if (smoke && session.elapsedSeconds >= 45) {
+        assert.equal(session.phase, "warmup");
+        assert.ok(injectedPause, "Unexpected pause was exercised");
+        assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`), null);
+        console.log("PASS 45-second live loop regression test");
+        break;
+      }
+      if (session.phase === "complete") {
+        assert.equal(session.elapsedSeconds, 1180);
+        assert.deepEqual(phases, expected);
+        if (bandReview) assert.equal(verifiedBandRounds.size, 3, "Candidate must move in each of three band work intervals");
+        assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`), null);
+        console.log("PASS full 19:40 live workout and preview isolation");
+        break;
+      }
+      if (Date.now() - lastProgress > 30000) {
+        console.log('STALL UI', await ev(`({running:!!document.querySelector('button[aria-label="Pause workout"]'),visibility:document.visibilityState,focused:document.hasFocus(),text:document.body.innerText.slice(0,3500)})`));
+        const media = await ev("Array.from(document.querySelectorAll('video,audio')).map(x=>({src:x.currentSrc,paused:x.paused,time:x.currentTime,ready:x.readyState,error:x.error?.message}))");
+        throw Error("Clock stalled: " + JSON.stringify({ session, media }));
+      }
+      await sleep(500);
+    }
+    const final = await state();
+    assert.ok(smoke ? final.elapsedSeconds >= 45 : final.phase === "complete", "Live QA timed out");
   }
-  await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(sessionKey)})||'{}').session?.elapsedSeconds>=2`, 30000);
-  let last = -1, lastProgress = Date.now(), lastReport = 0;
-  const deadline = Date.now() + (smoke ? 120000 : 1500000);
-  const phases = [];
-  let injectedPause = false;
-  const verifiedBandRounds = new Set();
-  while (Date.now() < deadline) {
-    const session = await state();
-    assert.ok(session.elapsedSeconds >= last, "Clock regressed");
-    if (session.elapsedSeconds > last) { last = session.elapsedSeconds; lastProgress = Date.now(); }
-    const key = [session.phase, session.exerciseIndex, session.setIndex].join(":");
-    if (phases.at(-1) !== key) {
-      assert.equal(key, expected[phases.length], "Unexpected phase/round order");
-      phases.push(key);
-      console.log("PHASE", key, session.elapsedSeconds);
-    }
-    if (bandReview && session.phase === "work" && session.exerciseIndex === 2 && !verifiedBandRounds.has(session.setIndex)) {
-      const usingCandidate = await ev(`(()=>{const v=document.querySelector('[data-testid="coach-motion"] video');return !!v && decodeURIComponent(v.currentSrc).includes("/media/qa/bandPullApart-review.mp4") && !v.paused && v.currentTime>0})()`);
-      if (usingCandidate) { verifiedBandRounds.add(session.setIndex); console.log("Candidate playback verified in round", session.setIndex + 1); }
-    }
-    if (Date.now() - lastReport >= 10000) {
-      lastReport = Date.now();
-      console.log("HEARTBEAT", session.elapsedSeconds, await ev(`({
-        running: !!document.querySelector('button[aria-label="Pause workout"]'),
-        stage: document.querySelector('[data-testid="coach-motion"] video')?.currentTime,
-        visible: !document.hidden, paused: document.querySelector('[data-testid="coach-motion"] video')?.paused
-      })`));
-    }
-    // In smoke mode only, simulate an unexpected browser media pause and
-    // require playback and the clock to recover without a user tap.
-    if (smoke && !injectedPause && session.elapsedSeconds >= 10) {
-      injectedPause = true;
-      await ev(`document.querySelector('[data-testid="coach-motion"] video').pause(); true`);
-      console.log("Injected unexpected video pause at", session.elapsedSeconds);
-    }
-    if (smoke && session.elapsedSeconds >= 45) {
-      assert.equal(session.phase, "warmup");
-      assert.ok(injectedPause, "Unexpected pause was exercised");
-      assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`), null);
-      console.log("PASS 45-second live loop regression test");
-      break;
-    }
-    if (session.phase === "complete") {
-      assert.equal(session.elapsedSeconds, 1180);
-      assert.deepEqual(phases, expected);
-      if (bandReview) assert.equal(verifiedBandRounds.size, 3, "Candidate must move in each of three band work intervals");
-      assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`), null);
-      console.log("PASS full 19:40 live workout and preview isolation");
-      break;
-    }
-    if (Date.now() - lastProgress > 30000) {
-      console.log('STALL UI', await ev(`({running:!!document.querySelector('button[aria-label="Pause workout"]'),visibility:document.visibilityState,focused:document.hasFocus(),text:document.body.innerText.slice(0,3500)})`));
-      const media = await ev("Array.from(document.querySelectorAll('video,audio')).map(x=>({src:x.currentSrc,paused:x.paused,time:x.currentTime,ready:x.readyState,error:x.error?.message}))");
-      throw Error("Clock stalled: " + JSON.stringify({ session, media }));
-    }
-    await sleep(500);
-  }
-  const final = await state();
-  assert.ok(smoke ? final.elapsedSeconds >= 45 : final.phase === "complete", "Live QA timed out");
 } finally {
   socket?.close();
   edge?.kill();
