@@ -1,5 +1,5 @@
 // Run from the repository root after building the isolated QA preview.
-// node scripts/test-low-impact-browser-live.mjs [--smoke | --band-review | --athlete-cast]
+// node scripts/test-low-impact-browser-live.mjs [--smoke | --band-review | --athlete-cast | --demo-library]
 // Set FLEX_QA_BROWSER to an installed Chromium-family browser executable if needed.
 // Never target production; the server and browser profile belong to this test.
 import { spawn } from "node:child_process";
@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 
 const smoke = process.argv.includes("--smoke");
+const demoLibrary = process.argv.includes("--demo-library");
 const castReview = process.argv.includes("--athlete-cast");
 const bandReview = castReview || process.argv.includes("--band-review");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -126,7 +127,44 @@ try {
     sessionStorage.setItem('m3-v2-entrance-seen','1');
     localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
   } catch {}` });
-  if (castReview) {
+  if (demoLibrary) {
+    await call("Page.navigate",{url:origin+"/demo-library"});
+    await wait("!!document.querySelector('[data-testid=reviewed-demo-panel] video') && document.body.innerText.includes('Exercise demonstrations')");
+    await wait("document.querySelector('img[alt=\"Flex, your approved personal coach\"]')?.naturalWidth>0");
+    await wait("Object.keys(document.querySelector('input')).some(k=>k.startsWith('__reactFiber'))");
+    await sleep(500);
+    const count=await ev("Number(document.querySelector('[role=status]').innerText.match(/(\\d+) total/)[1])");
+    assert.ok(count>=30, "Reviewed library must reuse existing exercise video inventory");
+    console.log("Reviewed demos indexed",count);
+    await ev(`(()=>{const e=document.querySelector('input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(e,'machine chest press');e.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+    await wait("document.querySelector('[role=status]').innerText.includes('1 matching demonstrations')");
+    await ev(`(()=>{const e=document.querySelector('select');e.value='athlete';e.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await wait("document.querySelector('[data-testid=reviewed-demo-video]')?.getAttribute('aria-label').includes('Reviewed independent athlete')");
+    const src=await ev("decodeURIComponent(document.querySelector('[data-testid=reviewed-demo-video]').getAttribute('src'))");
+    assert.ok(src.includes('/media/recovered/chestPress.mp4'),src);
+    const voice=await ev("document.querySelector('audio[aria-label=\"Flex recorded coaching\"]')?.getAttribute('src')");
+    assert.equal(voice,"/media/marcus-trainer/chestPress.mp3");
+    const wav=await fetch(origin+voice);
+    assert.ok(wav.ok && wav.headers.get("content-type")?.includes("audio"));
+    await wav.arrayBuffer();
+    await ev("document.querySelector('[data-testid=reviewed-demo-video]').play().then(()=>true)");
+    await wait("(()=>{const v=document.querySelector('[data-testid=reviewed-demo-video]');return v.muted&&!v.paused&&v.currentTime>0})()");
+    await ev("document.querySelector('[data-testid=reviewed-demo-video]').muted=false;true");
+    await wait("document.querySelector('[data-testid=reviewed-demo-video]').muted");
+    console.log("PASS machine chest press athlete video moves, stays muted; matching Flex voice accessible");
+    await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    assert.ok(await ev("document.documentElement.scrollWidth<=window.innerWidth+1"),"Phone library overflow");
+    await ev(`(()=>{const e=document.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'no exact exercise zzzyyy');e.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+    await wait("document.body.innerText.includes('No reviewed video matches') && !document.querySelector('[data-testid=reviewed-demo-video]')");
+    await ev("[...document.querySelectorAll('button')].find(x=>x.innerText.includes('Review candidates')).click();true");
+    await wait("document.body.innerText.includes('57 cinematic-style candidate videos') && document.body.innerText.includes('Review only')");
+    assert.ok((await ev("decodeURIComponent(document.querySelector('video').getAttribute('src'))")).includes('/media/cinematic-preview/'));
+    await ev("[...document.querySelectorAll('button')].find(x=>x.innerText.includes('Back to reviewed demonstrations')).click();true");
+    await wait("!!document.querySelector('[data-testid=reviewed-demo-video]')");
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`),null);
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(sessionKey)})`),null);
+    console.log("PASS phone search, no-result clearing, 57 distinct review candidates, no session/history mutation");
+  } else if (castReview) {
     // Use only a disposable browser. Seed a late warmup-independent checkpoint
     // to test the athlete boundary, not the full-duration workout.
     const path = origin + "/v2?cardio-preview=1";
