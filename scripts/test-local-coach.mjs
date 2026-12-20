@@ -18,7 +18,8 @@ assert.doesNotMatch(source,/\bfetch\s*\(/);
 const route=await readFile("src/routes/v2.tsx","utf8");
 assert.match(route,/localCoachReply\(phrase, context\)/);
 assert.doesNotMatch(route,/askLiveCoach\(phrase, context\)/);
-assert.match(route,/speakCoachReplyWhenReady\(line, true\)/);
+assert.doesNotMatch(route,/speakCoachReplyWhenReady\(line, true\)/);
+assert.match(route,/No approved exact recording/);
 console.log("PASS: local coaching facts, safety, repeat, unsupported question and metered-call guard.");
 
 const intentSource=await readFile("src/v2/marcus-question-intent.ts","utf8");
