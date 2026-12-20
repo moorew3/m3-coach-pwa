@@ -68,6 +68,13 @@ export const LOW_IMPACT_CARDIO_DRAFT = {
   releaseReady: false,
 } as const;
 
+// QA circuits, including the independent athlete candidate, must never become
+// selectable on the public production URL simply by adding a query parameter.
+export function isPrivateCardioPreview(location: { hostname: string; search: string }): boolean {
+  const local = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(location.hostname);
+  return local && new URLSearchParams(location.search).get("cardio-preview") === "1";
+}
+
 export function lowImpactCardioTimeline() {
   const { workout, rounds, transitionSeconds } = LOW_IMPACT_CARDIO_DRAFT;
   const intervals: { exerciseId: string; round: number; phase: "work" | "transition"; seconds: number }[] = [];

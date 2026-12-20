@@ -12,10 +12,18 @@ async function load(path) {
   return import("data:text/javascript;base64," + Buffer.from(stripTypeScriptTypes(source)).toString("base64"));
 }
 const { createV2Session, sessionExercise, v2SessionReducer: reduce } = await load("src/v2/session.ts");
-const { LOW_IMPACT_CARDIO, LOW_IMPACT_STRENGTH, LOW_IMPACT_CARDIO_DRAFT, lowImpactCardioTimeline } = await load("src/v2/low-impact-program.ts");
+const { LOW_IMPACT_CARDIO, LOW_IMPACT_STRENGTH, LOW_IMPACT_CARDIO_DRAFT, isPrivateCardioPreview, lowImpactCardioTimeline } = await load("src/v2/low-impact-program.ts");
 const workout = LOW_IMPACT_CARDIO;
 assert.equal(workout.exercises.length, 5);
 assert.equal(LOW_IMPACT_CARDIO_DRAFT.releaseReady, false);
+for (const hostname of ["localhost", "127.0.0.1", "[::1]", "::1"]) {
+  assert.equal(isPrivateCardioPreview({hostname,search:"?cardio-preview=1&band-review=1"}),true);
+  assert.equal(isPrivateCardioPreview({hostname,search:"?band-review=1"}),false);
+}
+for (const hostname of ["m3-coach-v2-visual-production.up.railway.app", "localhost.example.com", "127.0.0.1.example.com", "192.168.1.2", ""]) {
+  assert.equal(isPrivateCardioPreview({hostname,search:"?cardio-preview=1&band-review=1"}),false);
+}
+console.log("PASS private cardio query cannot activate unreleased preview on a public or LAN hostname.");
 assert.ok(LOW_IMPACT_STRENGTH.every(w => w.exercises.length <= 6));
 let s = createV2Session(workout);
 s = reduce(s, { type: "start" });
