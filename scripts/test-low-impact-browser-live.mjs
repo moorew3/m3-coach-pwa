@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 const smoke = process.argv.includes("--smoke");
 const demoLibrary = process.argv.includes("--demo-library");
 const inventory = process.argv.includes("--inventory");
+const historyQA = process.argv.includes("--history");
 const castReview = process.argv.includes("--athlete-cast");
 const bandReview = castReview || process.argv.includes("--band-review");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -128,7 +129,43 @@ try {
     sessionStorage.setItem('m3-v2-entrance-seen','1');
     localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
   } catch {}` });
-  if (inventory) {
+  if (historyQA) {
+    // A synthetic history only in this disposable, loopback browser. Do not
+    // seed real accounts, real measurements, or production history.
+    const historyKey="m3-flex:v2:workout-history:v1";
+    const fixture=[{id:"qa-ended",day:"2026-12-20",title:"QA strength",ended:true,elapsedSeconds:120,expectedSets:2,sets:[
+      {key:"qa:0",exerciseId:"qa",exerciseName:"QA curl",set:1,reps:10,actualLbs:45,targetLbs:50,prescribedSeconds:null,cleanForm:true},
+      {key:"qa:1",exerciseId:"qa",exerciseName:"QA curl",set:2,reps:null,actualLbs:null,targetLbs:50,prescribedSeconds:null,cleanForm:null}
+    ]}];
+    await call("Page.addScriptToEvaluateOnNewDocument",{source:`if(!localStorage.getItem(${JSON.stringify(historyKey)}))localStorage.setItem(${JSON.stringify(historyKey)},${JSON.stringify(JSON.stringify(fixture))});`});
+    await call("Page.navigate",{url:origin+"/progress"});
+    await wait("document.querySelector('[data-testid=flex-known-volume]')?.innerText==='450'");
+    await ev("document.querySelector('[data-testid=flex-history-session] summary').click();true");
+    await ev("[...document.querySelectorAll('[data-testid=flex-history-session] button')].find(b=>b.innerText==='Edit set / notes').click();true");
+    await wait("!!document.querySelector('[aria-label=\"Correct actual reps\"]')");
+    const fill=(selector,value)=>ev(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});const proto=e.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+    await fill('[aria-label="Correct actual reps"]',"12");
+    await fill('[aria-label="Correct actual weight"]',"40");
+    await fill('[aria-label="Set notes"]',"QA corrected entry");
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Save correction').click();true");
+    await wait("document.querySelector('[data-testid=flex-known-volume]')?.innerText==='480' && document.body.innerText.includes('Correction saved')");
+    let saved=await ev(`JSON.parse(localStorage.getItem(${JSON.stringify(historyKey)}))`);
+    assert.equal(saved[0].sets[0].reps,10);
+    assert.equal(saved[0].sets[0].actualLbs,45);
+    assert.equal(saved[0].corrections[0].reps,12);
+    assert.equal(saved[0].corrections[0].actualLbs,40);
+    assert.equal(saved[0].corrections[0].note,"QA corrected entry");
+    await call("Page.reload");
+    await wait("document.querySelector('[data-testid=flex-known-volume]')?.innerText==='480'");
+    await ev("[...document.querySelectorAll('summary')].find(s=>s.innerText.includes('Personal bests')).click();true");
+    await wait("document.body.innerText.includes('Best: 40 lb × 12')");
+    await ev("document.querySelector('[data-testid=flex-history-session] summary').click();true");
+    await wait("document.body.innerText.includes('QA corrected entry')");
+    await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    assert.ok(await ev("document.documentElement.scrollWidth<=window.innerWidth+1"),"Phone progress overflow");
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`),null);
+    console.log("PASS browser history editor, actual volume and personal best, notes and original record after refresh, phone layout and isolated storage");
+  } else if (inventory) {
     // Technical verification of every library entry, not a visual/clinical
     // approval. No candidate is promoted by this test.
     await call("Page.navigate",{url:origin+"/demo-library"});
