@@ -43,6 +43,13 @@ jobs:
           test -x "$FLEX_QA_BROWSER"
           node scripts/test-low-impact-browser-live.mjs --smoke
 
+      - name: FLEX COACH MIRROR shared display, motivation and music mix
+        run: |
+          node scripts/test-flex-mirror.mjs
+          export FLEX_QA_BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$FLEX_QA_BROWSER"
+          node scripts/test-low-impact-browser-live.mjs --mirror
+
       - name: Strength history browser correction and persistence
         run: |
           export FLEX_QA_BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"

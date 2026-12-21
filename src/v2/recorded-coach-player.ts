@@ -128,3 +128,14 @@ export function recordedCoachAudioBusy(): boolean {
 export function recordedCoachSpeechActive(): boolean {
   return Boolean(current?.source) || Date.now() - lastSpeechEnd < 800;
 }
+
+/** Mix user-selected music into the same device output as approved coaching. */
+export function connectWorkoutMusic(element: HTMLMediaElement) {
+  if (!unlockRecordedCoachAudio() || !context) throw new Error("Audio output is unavailable");
+  const source = context.createMediaElementSource(element);
+  const gain = context.createGain();
+  gain.gain.value = 0;
+  source.connect(gain);
+  gain.connect(context.destination);
+  return { context, source, gain };
+}

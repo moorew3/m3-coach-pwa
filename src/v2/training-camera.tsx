@@ -56,7 +56,7 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
   const live = cam.status === "live";
   const judge = live && cam.calibration.ready && !cam.calibrating;
   const manual = session.mode === "manual";
-  const visible = manual || session.mode === "coach" || session.mode === "shadow";
+  const visible = true;
 
   useEffect(() => {
     attachVideo(video.current);
@@ -140,9 +140,7 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
   return (
     <div
       className={
-        manual
-          ? "absolute inset-0 z-[2] overflow-hidden bg-[#060b10]"
-          : visible && isOn
+        visible && isOn
             ? "relative mx-auto h-[180px] w-full max-w-[360px] overflow-hidden rounded-xl bg-black sm:h-[210px]"
             : "relative flex justify-center px-2 pb-2"
       }
@@ -173,7 +171,7 @@ export function V2TrainingCamera({ session, onCue, onRepCapture, stance, onRound
       />
 
       {visible && !isOn && (
-        <div className={manual ? "absolute inset-0 grid place-items-center p-5" : ""}>
+        <div className={manual ? "py-2 text-center" : ""}>
           <div className={manual ? "max-w-sm text-center" : ""}>
             {manual && (
               <>
