@@ -202,10 +202,16 @@ try {
       }
       await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='false'",8000);
     }
+    console.log("PASS all twelve new Marcus phrase segments played in full, with shared music duck and recovery.");
     await ev("document.querySelector('[data-testid=toggle-marcus-motivation]').click();true");
     await wait("localStorage.getItem('m3-flex:marcus-motivation:v1')==='on'");
-    await ev("document.querySelector('[aria-label=\"Start workout\"]')?.click();document.querySelector('[aria-label=\"Resume workout\"]')?.click();true");
-    await wait("JSON.parse(localStorage.getItem("+JSON.stringify(normalKey)+")||'{}').session?.running===true");
+    const beforeResume=await state();
+    const resumePoint=await ev(`(()=>{const b=document.querySelector('[aria-label="Start workout"]');b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    for(const type of ["mousePressed","mouseReleased"])await call("Input.dispatchMouseEvent",{type,...resumePoint,button:"left",clickCount:1});
+    // Persisted sessions intentionally always save running:false, so observe
+    // the real Resume UI and elapsed time instead of that recovery snapshot.
+    await wait("!!document.querySelector('[aria-label=\"Pause workout\"]')");
+    await wait("JSON.parse(localStorage.getItem("+JSON.stringify(normalKey)+")||'{}').session?.elapsedSeconds>"+beforeResume.session.elapsedSeconds);
     await wait("window.__motivationStarts.length>12",90000);
     await ev("document.querySelector('[aria-label=\"Pause workout\"]').click();true");
     await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='false'");
