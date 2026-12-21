@@ -31,9 +31,11 @@ import { compactSessions, rotatingSession, trainingWeek } from "@/v2/compact-ses
 import { approvedCoachMedia, nextApprovedCoachMedia } from "@/v2/approved-coach-media";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
 import { sessionDemoPreview } from "@/v2/session-demo-preview";
+import { MARCUS_MOTIVATION, MOTIVATION_URL, motivationAt, completedMotivation } from "@/v2/marcus-motivation";
 import { playMarcusCue, preloadMarcusAudio, stopMarcusCue } from "@/v2/marcus-cue-audio";
 import {
   unlockRecordedCoachAudio,
+  playRecordedCoachAudio, preloadRecordedCoachAudio, stopRecordedCoachAudio,
   recordedCoachAudioBusy,
   recordedCoachSpeaking,
   subscribeRecordedCoachSpeech,
@@ -201,6 +203,20 @@ function V2Coach() {
     catch { /* session-only; do not block training */ }
   }, []);
   const [voiceOn, setVoiceOn] = useState(true);
+  // New audio uses the exact approved Marcus preset. Keep it opt-in until
+  // Will has personally heard the new take; existing coaching never changes.
+  const [motivationEnabled, setMotivationEnabled] = useState(false);
+  const motivationMemory = useRef({key: "", start: 0, last: -1000, ordinals: {} as Record<string, number>});
+  const motivationPreviewIndex = useRef(0);
+  useEffect(() => {
+    try { setMotivationEnabled(window.localStorage.getItem("m3-flex:marcus-motivation:v1") === "on"); } catch { /* off by default */ }
+    preloadRecordedCoachAudio(MOTIVATION_URL);
+  }, []);
+  const toggleMotivation = () => {
+    if (motivationEnabled) stopRecordedCoachAudio("motivation");
+    setMotivationEnabled(!motivationEnabled);
+    try { window.localStorage.setItem("m3-flex:marcus-motivation:v1", motivationEnabled ? "off" : "on"); } catch { /* session-only */ }
+  };
   // Coaching and demonstration are separate roles. Keep the previous rig mode available.
   const [splitCoachDemo, setSplitCoachDemo] = useState(true);
   const [preferIndependentDemo, setPreferIndependentDemo] = useState(false);
@@ -390,7 +406,7 @@ function V2Coach() {
 
   useEffect(() => () => {
     stopMarcusCue();
-    stopMarcusTrainer();
+    stopRecordedCoachAudio("motivation"); stopMarcusTrainer();
     stopCoachReply();
     interruptLiveFlex();
     stopListening();
@@ -486,7 +502,7 @@ function V2Coach() {
     if (lastDirectedCue.current === eventKey && !circuit) return;
     lastDirectedCue.current = eventKey;
     // A new movement must not inherit the previous movement's spoken cue.
-    stopMarcusTrainer();
+    stopRecordedCoachAudio("motivation"); stopMarcusTrainer();
     stopMarcusCue();
     stopFridayPremiumCue();
     stopDetailedExerciseSpeech();
@@ -513,6 +529,7 @@ function V2Coach() {
     }
 
     if (message) {
+      if (session.phase === "complete" && motivationEnabled && !safetyHoldRef.current) message = completedMotivation.text;
       setLiveCue(message);
       if (voiceOn) {
         let cancelled = false;
@@ -523,7 +540,9 @@ function V2Coach() {
             ? await playMarcusTrainer(exercise.motionKey, session.setIndex === 0 ? "full" : session.setIndex % 2 === 1 ? "movement" : "breathing")
             : session.phase === "transition"
               ? await playMarcusTrainer(exercise.motionKey, "name")
-              : await speakDetailedExerciseWhenReady(message);
+              : session.phase === "complete" && motivationEnabled && !safetyHoldRef.current
+                ? await playRecordedCoachAudio(MOTIVATION_URL, "trainer", completedMotivation.segment)
+                : await speakDetailedExerciseWhenReady(message);
           if (cancelled) return;
           if (circuit && started) setAudioCycle(motionCycle);
           setVoiceError(started ? null : "Coach audio could not play. Tap Replay exercise coaching or enable the voice again.");
@@ -532,7 +551,7 @@ function V2Coach() {
         return () => {
           cancelled = true;
           if (circuit) setAudioCycle(current => current === motionCycle ? null : current);
-          stopMarcusTrainer();
+          stopRecordedCoachAudio("motivation"); stopMarcusTrainer();
           stopFridayPremiumCue();
           stopDetailedExerciseSpeech();
           stopMarcusCue();
@@ -605,6 +624,41 @@ function V2Coach() {
     }
   }, [session.elapsedSeconds, session.running, session.phaseSecondsLeft, session.phase, session.setIndex, session.exerciseIndex, session.workout.id, exercise, voiceOn, circuit]);
 
+  // Motivation is deliberately lower priority than exercise guidance and
+  // countdowns. No unobserved praise about reps, form, speed or weight.
+  useEffect(() => {
+    const key = [session.workout.id, session.exerciseIndex, session.setIndex, session.phase].join(":");
+    const memory = motivationMemory.current;
+    if (memory.key !== key || session.elapsedSeconds < memory.start) {
+      stopRecordedCoachAudio("motivation");
+      memory.key = key;
+      memory.start = session.elapsedSeconds;
+      if (session.elapsedSeconds < memory.last) memory.last = -1000;
+      return;
+    }
+    if (!motivationEnabled || !session.running || !voiceOn || safetyHold ||
+        safetyHoldRef.current || (circuit && (audioCycle !== motionCycle || (motionPhase && playingCycle !== motionCycle)))) return;
+    const clip = motivationAt({
+      phase: session.phase, circuit, running: session.running, voiceOn, safetyHold: safetyHoldRef.current,
+      busy: recordedCoachAudioBusy() || coachTalkBusy.current || liveSpeechPlaying || liveProviderSpeaking ||
+        Boolean(window.speechSynthesis?.speaking),
+      elapsed: session.elapsedSeconds - memory.start, remaining: session.phaseSecondsLeft,
+      ordinal: memory.ordinals[session.phase] ?? 0, lastSpoken: memory.last, totalElapsed: session.elapsedSeconds,
+    });
+    if (!clip) return;
+    memory.last = session.elapsedSeconds;
+    memory.ordinals[session.phase] = (memory.ordinals[session.phase] ?? 0) + 1;
+    void playRecordedCoachAudio(MOTIVATION_URL, "motivation", clip.segment);
+  }, [session.workout.id, session.exerciseIndex, session.setIndex, session.phase, session.running,
+    session.elapsedSeconds, session.phaseSecondsLeft, motivationEnabled, voiceOn, safetyHold,
+    circuit, audioCycle, motionCycle, motionPhase, playingCycle, liveSpeechPlaying, liveProviderSpeaking]);
+
+  useEffect(() => {
+    if (!voiceOn || safetyHold) stopRecordedCoachAudio("motivation");
+    // Stops any preview/running motivation on resume, pause or phase change.
+    return () => stopRecordedCoachAudio("motivation");
+  }, [session.running, session.workout.id, session.phase, session.exerciseIndex, session.setIndex, voiceOn, safetyHold]);
+
   // The existing speech recognizer manages Android microphone restarts and
   // ignores the coach's own spoken responses. Workout state remains authoritative.
   useEffect(() => {
@@ -618,7 +672,7 @@ function V2Coach() {
           setLiveCue("Workout resumed.");
           return;
         case "pause":
-          stopMarcusTrainer();
+          stopRecordedCoachAudio("motivation"); stopMarcusTrainer();
           interruptLiveFlex();
           stopCoachReply();
           stopMarcusCue();
@@ -719,7 +773,7 @@ function V2Coach() {
           return;
         }
         case "muteCoach":
-          stopCoachReply();
+          stopRecordedCoachAudio("motivation"); stopCoachReply();
           setVoiceOn(false);
           stopMarcusCue();
           stopDetailedExerciseSpeech();
@@ -732,7 +786,7 @@ function V2Coach() {
           setLiveCue(`${FLEX_NAME}'s ${FLEX_VOICE_NAME} voice is on. Detailed coaching remains on screen.`);
           return;
         case "end":
-          stopCoachReply();
+          stopRecordedCoachAudio("motivation"); stopCoachReply();
           stopMarcusCue();
           stopFridayPremiumCue();
           stopDetailedExerciseSpeech();
@@ -751,7 +805,7 @@ function V2Coach() {
         setSafetyHold(true);
         try { window.localStorage.setItem(SAFETY_HOLD_KEY, "1"); } catch { /* in-memory hold stays active */ }
         stopMarcusCue();
-        stopMarcusTrainer();
+        stopRecordedCoachAudio("motivation"); stopMarcusTrainer();
         stopFridayPremiumCue();
         stopDetailedExerciseSpeech();
         stopCoachReply();
@@ -772,7 +826,7 @@ function V2Coach() {
       // A deliberate conversation turn takes priority over canned coaching.
       // Stop current Flex audio so he listens instead of talking over the athlete.
       stopMarcusCue();
-      stopMarcusTrainer();
+      stopRecordedCoachAudio("motivation"); stopMarcusTrainer();
       stopFridayPremiumCue();
       stopDetailedExerciseSpeech();
       stopCoachReply();
@@ -868,7 +922,7 @@ function V2Coach() {
   const toggleVoice = async () => {
     if (voiceOn) {
       stopCoachReply();
-      stopMarcusTrainer();
+      stopRecordedCoachAudio("motivation"); stopMarcusTrainer();
       stopMarcusCue();
       stopDetailedExerciseSpeech();
       stopFridayPremiumCue();
@@ -891,7 +945,7 @@ function V2Coach() {
   };
 
   const pauseWorkout = () => {
-    stopMarcusTrainer();
+    stopRecordedCoachAudio("motivation"); stopMarcusTrainer();
     stopCoachReply();
     interruptLiveFlex();
     stopMarcusCue();
@@ -1397,13 +1451,31 @@ function V2Coach() {
                 {voiceOn ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}
                 {voiceOn ? `${FLEX_NAME} voice on · ${FLEX_VOICE_NAME}` : `Enable ${FLEX_NAME} voice`}
               </button>
+              <details className="mt-3 rounded-xl border border-white/10 p-3">
+                <summary className="cursor-pointer text-xs font-bold text-white/80">New Flex encouragement · preview</summary>
+                <p className="mt-2 text-xs text-white/60">New Marcus recordings. Listen first, then enable optional reminders during training.</p>
+                <button type="button" data-testid="preview-marcus-motivation" disabled={!voiceOn || session.running || safetyHold} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/25 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40" onClick={() => {
+                  if (safetyHoldRef.current || session.running) return;
+                  stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusCue();
+                  stopFridayPremiumCue(); stopDetailedExerciseSpeech(); stopCoachReply(); interruptLiveFlex();
+                  const clip = MARCUS_MOTIVATION[motivationPreviewIndex.current++ % MARCUS_MOTIVATION.length]!;
+                  unlockRecordedCoachAudio();
+                  setVoiceError(null);
+                  void playRecordedCoachAudio(MOTIVATION_URL, "motivation", clip.segment).then(started => {
+                    if (!started) setVoiceError("New Marcus recording could not start. Check your media volume.");
+                  });
+                }}>Play next phrase</button>
+                <button type="button" data-testid="toggle-marcus-motivation" aria-pressed={motivationEnabled} onClick={toggleMotivation} className="mt-2 min-h-11 w-full rounded-xl border border-white/15 px-3 text-xs font-bold text-cyan-100">
+                  {motivationEnabled ? "Encouragement on" : "Enable encouragement"}
+                </button>
+              </details>
               {(hasMarcusTrainer(exercise?.motionKey) || hasFridayPremiumCue(exercise?.motionKey)) && (
                 <button
                   type="button"
                   disabled={(circuit && session.running) || !voiceOn || !["ready", "work"].includes(session.phase)}
                   onClick={() => {
                     stopMarcusCue();
-                    stopMarcusTrainer();
+                    stopRecordedCoachAudio("motivation"); stopMarcusTrainer();
                     stopFridayPremiumCue();
                     stopDetailedExerciseSpeech();
                     const playback = hasMarcusTrainer(exercise?.motionKey) ? playMarcusTrainer(exercise?.motionKey) : playFridayPremiumCue(exercise?.motionKey);
@@ -1431,7 +1503,7 @@ function V2Coach() {
                   </p>
                   {replyRecording && <p data-testid="flex-marcus-reply" className="mt-2 text-xs font-bold text-cyan-200">Approved Marcus recording · {replyRecording.part === "full" ? "full technique" : replyRecording.part}. The written answer is separate from the recording.</p>}
                   {!flexThinking && lastCoachAnswer && voiceOn && replyRecording && (
-                    <button type="button" onClick={() => { setVoiceError(null); stopCoachReply(); stopMarcusTrainer(); void playMarcusTrainer(replyRecording.motionKey, replyRecording.part).then(started => { if (!started) setVoiceError("Marcus recording could not start. Your written answer is above."); }); }}
+                    <button type="button" onClick={() => { setVoiceError(null); stopCoachReply(); stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); void playMarcusTrainer(replyRecording.motionKey, replyRecording.part).then(started => { if (!started) setVoiceError("Marcus recording could not start. Your written answer is above."); }); }}
                       aria-label="Replay Flex answer"
                       className="mt-3 min-h-10 rounded-lg border border-cyan-300/25 px-3 text-xs font-bold text-cyan-100">
                       Replay Marcus instruction
@@ -1439,7 +1511,7 @@ function V2Coach() {
                   )}
                 </div>
               )}
-              {advanced && voiceOn && <button type="button" className="mt-2 min-h-11 w-full rounded-xl border border-white/15 px-3 text-xs font-bold text-cyan-100" onClick={() => { stopCoachReply(); stopMarcusTrainer(); stopMarcusCue(); setVoiceError(null); void playMarcusCue("intro").then(started => {setVoiceError(started ? null : "Marcus audio did not start. Check device media volume and try again.");}); }}>Test approved Marcus audio</button>}
+              {advanced && voiceOn && <button type="button" className="mt-2 min-h-11 w-full rounded-xl border border-white/15 px-3 text-xs font-bold text-cyan-100" onClick={() => { stopCoachReply(); stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusCue(); setVoiceError(null); void playMarcusCue("intro").then(started => {setVoiceError(started ? null : "Marcus audio did not start. Check device media volume and try again.");}); }}>Test approved Marcus audio</button>}
               {voiceError && <p className="mt-2 text-xs text-amber-200">{voiceError}</p>}
               {voiceControlAvailable() ? (
                 <>

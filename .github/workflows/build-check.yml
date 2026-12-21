@@ -46,6 +46,7 @@ jobs:
       - name: FLEX COACH MIRROR shared display, motivation and music mix
         run: |
           node scripts/test-flex-mirror.mjs
+          node scripts/test-marcus-motivation.mjs
           export FLEX_QA_BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           test -x "$FLEX_QA_BROWSER"
           node scripts/test-low-impact-browser-live.mjs --mirror
