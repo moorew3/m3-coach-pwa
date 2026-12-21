@@ -212,8 +212,11 @@ try {
     assert.equal(saved[0].corrections[0].reps,12);
     assert.equal(saved[0].corrections[0].actualLbs,40);
     assert.equal(saved[0].corrections[0].note,"QA corrected entry");
+    // CDP reload resolves before the old document disappears. Require a new
+    // performance time origin AND the restored history/record controls.
+    const beforeReload=await ev("performance.timeOrigin");
     await call("Page.reload");
-    await wait("document.querySelector('[data-testid=flex-known-volume]')?.innerText==='480'");
+    await wait(`performance.timeOrigin!==${beforeReload} && document.querySelector('[data-testid=flex-known-volume]')?.innerText==='480' && [...document.querySelectorAll('summary')].some(s=>s.innerText.includes('Personal bests'))`,30000);
     await ev("[...document.querySelectorAll('summary')].find(s=>s.innerText.includes('Personal bests')).click();true");
     await wait("document.body.innerText.includes('Best: 40 lb × 12')");
     await ev("document.querySelector('[data-testid=flex-history-session] summary').click();true");
