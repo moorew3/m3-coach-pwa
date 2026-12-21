@@ -133,10 +133,16 @@ try {
   if (mirrorQA) {
     await call("Page.addScriptToEvaluateOnNewDocument",{source:`window.__musicGainTargets=[]; const setTarget=AudioParam.prototype.setTargetAtTime; AudioParam.prototype.setTargetAtTime=function(value,...rest){window.__musicGainTargets.push(value);return setTarget.call(this,value,...rest)};`});
     await call("Page.navigate",{url:origin+"/v2"});
-    await wait("document.body.innerText.includes('FLEX COACH MIRROR') && !!document.querySelector('[aria-label=\"Choose workout\"]')");
+    const state=()=>ev(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})||'{}')`);
+    await wait(`document.body.innerText.includes('FLEX COACH MIRROR') && !!document.querySelector('[aria-label="Choose workout"]') && !!localStorage.getItem(${JSON.stringify(normalKey)})`);
     await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Training options').click();true");
-    await ev(`(()=>{const s=document.querySelector('[aria-label="Choose workout"]');const o=[...s.options].find(o=>o.value==='pull-arms');if(!o)throw Error('Fixture workout missing');s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
-    await wait("document.querySelector('[data-testid=coach-motion]')?.getAttribute('aria-label').includes('Lat') && document.querySelector('[data-training-mode=coach]')");
+    await wait("document.querySelector('aside')?.getBoundingClientRect().height>0");
+    await ev(`(()=>{const s=document.querySelector('[aria-label="Choose workout"]');const o=[...s.options].find(o=>o.value==='low-impact-pull');if(!o)throw Error('Fixture workout missing');s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})||'{}').workoutId==='low-impact-pull'`);
+    await ev("[...document.querySelectorAll('aside button')].find(b=>b.innerText.includes('Dumbbell hammer curl')).click();true");
+    await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})||'{}').session.exerciseIndex===2`);
+    console.log("Mirror chosen fixture",await state(),await ev("document.querySelector('[data-testid=coach-motion]')?.getAttribute('aria-label')"));
+    await wait("!!document.querySelector('[data-testid=coach-motion]')?.getAttribute('aria-label')?.toLowerCase().includes('hammer curl') && !!document.querySelector('[data-training-mode=coach]')");
     const label=await ev("document.querySelector('[data-testid=coach-motion]').getAttribute('aria-label')");
     const stage=()=>ev("document.querySelector('[data-testid=coach-motion]')?.getAttribute('aria-label')");
     for(const mode of ["coach","manual","shadow","glasses"]) {
@@ -168,6 +174,13 @@ try {
     await sleep(1200);
     assert.ok(await ev(`document.querySelector('[data-testid=flex-music-track]').currentTime>${t+0.25}`),"Music stopped during coaching");
     await wait("(()=>{const v=document.querySelector('[data-testid=coach-motion] video');return v&&!v.paused&&v.currentTime>0.1&&v.muted})()",30000);
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Training options').click();true");
+    for(const mode of ["coach","manual","shadow","glasses"]) {
+      await ev(`document.querySelector('[data-training-mode=${mode}]').click();true`);
+      await wait(`document.querySelector('[data-testid=flex-training-stage]').dataset.mode==='${mode}'`);
+      assert.equal(await stage(),label);
+      await wait("(()=>{const v=document.querySelector('[data-testid=coach-motion] video');return v&&!v.paused&&v.currentTime>0.1&&v.muted})()");
+    }
     await ev("document.querySelector('[aria-label=\"Pause workout\"]').click();true");
     await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='false'");
     assert.equal(await ev("window.__musicGainTargets.at(-1)"),0.55);
