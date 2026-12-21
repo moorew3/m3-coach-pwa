@@ -47,6 +47,7 @@ import { hasApprovedRealTimeCoach } from "@/v2/rig-release";
 import { FLEX_PRESENCE_LABEL, resolveFlexPresence } from "@/v2/flex-presence";
 import { PremiumNav } from "@/components/PremiumNav";
 import { historySnapshot, saveWorkoutLog } from "@/v2/workout-log";
+import { circuitCueAt } from "@/v2/circuit-coaching";
 import { movementPermission, safetyConcern, SAFETY_HOLD_KEY } from "@/v2/premium-safety";
 import {
   interruptLiveFlex,
@@ -540,9 +541,33 @@ function V2Coach() {
     session.phase, session.running, voiceOn, exercise?.id, circuit, motionCycle,
   ]);
 
+  // The follow-along circuit has its own countdown and warm-up/cooldown
+  // reminders. Reuse the existing approved recordings; never synthesize audio.
+  const circuitCueMemory = useRef({cycle:"", seen:new Set<string>()});
+  useEffect(() => {
+    if (!circuit || !session.running || !exercise || !voiceOn) return;
+    if (circuitCueMemory.current.cycle !== motionCycle)
+      circuitCueMemory.current = {cycle:motionCycle, seen:new Set<string>()};
+    const cue = circuitCueAt(session.phase, session.phaseSecondsLeft, exercise.seconds);
+    if (!cue || circuitCueMemory.current.seen.has(cue.key)) return;
+    circuitCueMemory.current.seen.add(cue.key);
+    // Never interrupt an instruction or replay a stale countdown.
+    if (audioCycle !== motionCycle || recordedCoachAudioBusy()) return;
+    if (cue.part === "ready") {
+      setLiveCue("Five seconds. Get ready for " + exercise.name + ".");
+      speakDetailedExercise("Five seconds. Get ready.");
+    } else if (cue.part === "finish") {
+      setLiveCue("Ten seconds left. Keep the movement comfortable and controlled.");
+      speakDetailedExercise("Ten seconds left.");
+    } else {
+      setLiveCue(exercise.name + ". " + (exercise.cues[cue.part === "breathing" ? 2 : 1] ?? "Move smoothly and breathe steadily."));
+      void playMarcusTrainer(exercise.motionKey, cue.part);
+    }
+  }, [circuit, session.running, session.phase, session.phaseSecondsLeft, exercise, voiceOn, motionCycle, audioCycle]);
+
   // Brief reminders during the set; never infer unseen reps or form.
   useEffect(() => {
-    if (!session.running || !exercise || !["work", "rest"].includes(session.phase)) return;
+    if (circuit || !session.running || !exercise || !["work", "rest"].includes(session.phase)) return;
     const key = `${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase}`;
     if (coachingClock.current.key !== key) {
       coachingClock.current = { key, start: session.elapsedSeconds, last: "" };

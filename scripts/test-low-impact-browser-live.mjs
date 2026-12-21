@@ -3,13 +3,14 @@
 // Set FLEX_QA_BROWSER to an installed Chromium-family browser executable if needed.
 // Never target production; the server and browser profile belong to this test.
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 
 const smoke = process.argv.includes("--smoke");
 const demoLibrary = process.argv.includes("--demo-library");
+const inventory = process.argv.includes("--inventory");
 const castReview = process.argv.includes("--athlete-cast");
 const bandReview = castReview || process.argv.includes("--band-review");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -127,7 +128,64 @@ try {
     sessionStorage.setItem('m3-v2-entrance-seen','1');
     localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
   } catch {}` });
-  if (demoLibrary) {
+  if (inventory) {
+    // Technical verification of every library entry, not a visual/clinical
+    // approval. No candidate is promoted by this test.
+    await call("Page.navigate",{url:origin+"/demo-library"});
+    await wait("!!document.querySelector('[data-testid=reviewed-demo-video]')");
+    await wait("Object.keys(document.querySelector('input')).some(k=>k.startsWith('__reactFiber'))");
+    const results=[];
+    async function auditList(kind, selector, videoSelector) {
+      const buttons=await ev("Array.from(document.querySelectorAll("+JSON.stringify(selector)+")).map(b=>b.innerText)");
+      assert.ok(buttons.length,kind+" list is empty");
+      for(let index=0;index<buttons.length;index++) {
+        const result={kind,index,name:buttons[index],video:null,audio:null,error:null};
+        try {
+          const selected=await ev("(()=>{const b=document.querySelectorAll("+JSON.stringify(selector)+")["+index+"];b.click();return b.innerText})()");
+          assert.equal(selected,buttons[index]);
+          await wait("document.querySelectorAll("+JSON.stringify(selector)+")["+index+"]?.getAttribute('aria-pressed')==='true'");
+          await wait("(()=>{const v=document.querySelector("+JSON.stringify(videoSelector)+");return !!v && v.readyState>=2 && v.videoWidth>0 && !v.error})()",20000);
+          result.video=await ev("(()=>{const v=document.querySelector("+JSON.stringify(videoSelector)+");return {label:v.getAttribute('aria-label'),src:v.getAttribute('src'),width:v.videoWidth,height:v.videoHeight,duration:v.duration,muted:v.muted}})()");
+          assert.ok(result.video.muted && result.video.duration>0,JSON.stringify(result.video));
+          assert.ok(!result.video.src.includes('/media/qa/'),"Private review leaked");
+          const displayName=buttons[index].split("\n")[0];
+          assert.ok(result.video.label.includes(displayName),"Video label doesn't match selected exercise: "+JSON.stringify(result.video));
+          await ev("document.querySelector("+JSON.stringify(videoSelector)+").play().then(()=>true)");
+          await wait("(()=>{const v=document.querySelector("+JSON.stringify(videoSelector)+");return !v.paused && v.currentTime>0.18})()",12000);
+          await ev("document.querySelector("+JSON.stringify(videoSelector)+").pause();true");
+          if(kind==="reviewed") {
+            const src=await ev("document.querySelector('audio[aria-label=\"Flex recorded coaching\"]')?.getAttribute('src')||null");
+            if(src) {
+              assert.match(src,/^\/media\/marcus-trainer\//);
+              await ev("document.querySelector('audio[aria-label=\"Flex recorded coaching\"]').play().then(()=>true)");
+              await wait("(()=>{const a=document.querySelector('audio[aria-label=\"Flex recorded coaching\"]');return !!a && !a.paused && a.currentTime>0.10 && !a.error})()",12000);
+              result.audio=await ev("(()=>{const a=document.querySelector('audio[aria-label=\"Flex recorded coaching\"]');const v={src:a.getAttribute('src'),duration:a.duration};a.pause();return v})()");
+            }
+          }
+        } catch(error) { result.error=String(error?.message??error); }
+        results.push(result);
+        console.log("MEDIA",JSON.stringify(result));
+      }
+    }
+    await auditList("reviewed","button[aria-pressed]","[data-testid=reviewed-demo-video]");
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Review candidates')).click();true");
+    await wait("document.body.innerText.includes('Review only') && !!document.querySelector('video')");
+    await auditList("candidate","button[aria-pressed]","video");
+    await ev(`(()=>{const e=document.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'no exact exercise zzzyyy');e.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+    await wait("document.body.innerText.includes('No matching candidate video') && !document.querySelector('video')");
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Back to reviewed demonstrations')).click();true");
+    await wait("!!document.querySelector('[data-testid=reviewed-demo-video]')");
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Video pending')).click();true");
+    await wait("document.body.innerText.includes('Exercises awaiting video production') && !document.querySelector('video')");
+    const pendingCount=await ev("document.querySelector('[role=status]')?.innerText");
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`),null);
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(sessionKey)})`),null);
+    const report={checkedAt:new Date().toISOString(),scope:"Technical playback only; no exercise, identity, natural voice, or injury-safety approval",reviewed:results.filter(r=>r.kind==="reviewed").length,candidates:results.filter(r=>r.kind==="candidate").length,pendingCount,failures:results.filter(r=>r.error).length,results};
+    await mkdir("qa-results",{recursive:true});
+    await writeFile("qa-results/exercise-media-inventory.json",JSON.stringify(report,null,2));
+    assert.equal(report.failures,0,"Playback failures; see qa-results/exercise-media-inventory.json");
+    console.log("PASS media inventory",JSON.stringify({reviewed:report.reviewed,candidates:report.candidates,pendingCount}));
+  } else if (demoLibrary) {
     await call("Page.navigate",{url:origin+"/demo-library"});
     await wait("!!document.querySelector('[data-testid=reviewed-demo-panel] video') && document.body.innerText.includes('Exercise demonstrations')");
     await wait("document.querySelector('img[alt=\"Flex, your approved personal coach\"]')?.naturalWidth>0");
@@ -230,6 +288,8 @@ try {
     const phases = [];
     let injectedPause = false;
     const verifiedBandRounds = new Set();
+    const verifiedMotionPhases = new Set();
+    const motionKeys = ["hammerCurl","lateralRaise","bandPullApart","seatedRow","jabCross"];
     while (Date.now() < deadline) {
       const session = await state();
       assert.ok(session.elapsedSeconds >= last, "Clock regressed");
@@ -239,6 +299,16 @@ try {
         assert.equal(key, expected[phases.length], "Unexpected phase/round order");
         phases.push(key);
         console.log("PHASE", key, session.elapsedSeconds);
+      }
+      if (["warmup","work","cooldown"].includes(session.phase) && !verifiedMotionPhases.has(key)) {
+        const motionKey=session.phase==="warmup"?"shoulderMobility":session.phase==="cooldown"?"chestMobility":motionKeys[session.exerciseIndex];
+        const allowedPath=bandReview && motionKey==="bandPullApart"?"/media/qa/bandPullApart-review.mp4":"/media/approved/"+motionKey+".mp4";
+        const media=await ev(`(()=>{const v=document.querySelector('[data-testid=coach-motion] video');return v?{url:decodeURIComponent(v.currentSrc),playing:!v.paused&&v.currentTime>0.18,muted:v.muted,ready:v.readyState,error:v.error?.code??null}:null})()`);
+        if(media?.playing && media.ready>=2) {
+          assert.ok(!media.error && media.muted && media.url.includes(allowedPath),"Incorrect media: "+JSON.stringify({key,allowedPath,media}));
+          verifiedMotionPhases.add(key);
+          console.log("MOTION VERIFIED",key,motionKey);
+        }
       }
       if (bandReview && session.phase === "work" && session.exerciseIndex === 2 && !verifiedBandRounds.has(session.setIndex)) {
         const usingCandidate = await ev(`(()=>{const v=document.querySelector('[data-testid="coach-motion"] video');return !!v && decodeURIComponent(v.currentSrc).includes("/media/qa/bandPullApart-review.mp4") && !v.paused && v.currentTime>0})()`);
@@ -262,6 +332,7 @@ try {
       if (smoke && session.elapsedSeconds >= 45) {
         assert.equal(session.phase, "warmup");
         assert.ok(injectedPause, "Unexpected pause was exercised");
+        assert.ok(verifiedMotionPhases.has("warmup:0:0"),"Matching moving warm-up did not play");
         assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`), null);
         console.log("PASS 45-second live loop regression test");
         break;
@@ -269,8 +340,11 @@ try {
       if (session.phase === "complete") {
         assert.equal(session.elapsedSeconds, 1180);
         assert.deepEqual(phases, expected);
+        assert.equal(verifiedMotionPhases.size,17,"All 15 work phases plus warm-up and cooldown must have matching moving playback");
         if (bandReview) assert.equal(verifiedBandRounds.size, 3, "Candidate must move in each of three band work intervals");
         assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`), null);
+        await mkdir("qa-results",{recursive:true});
+        await writeFile("qa-results/cardio-full-session.json",JSON.stringify({elapsedSeconds:session.elapsedSeconds,phases,movingPhases:[...verifiedMotionPhases],previewIsolated:true,scope:"Real browser clock and matching recorded media playback; not visual or clinical certification"},null,2));
         console.log("PASS full 19:40 live workout and preview isolation");
         break;
       }
