@@ -259,6 +259,46 @@ try {
     assert.ok(await ev("document.documentElement.scrollWidth<=window.innerWidth+1"),"Phone progress overflow");
     assert.equal(await ev(`localStorage.getItem(${JSON.stringify(normalKey)})`),null);
     console.log("PASS browser history editor, actual volume and personal best, notes and original record after refresh, phone layout and isolated storage");
+    // Continue inside the same disposable browser with a separate synthetic
+    // history for the actual catalog's exact hammer-curl movement.
+    const curlFixture=(id,day)=>({id,day,title:"Synthetic strength QA",ended:true,elapsedSeconds:180,expectedSets:3,sets:Array.from({length:3},(_,i)=>({
+      key:"li-hammer:"+i,exerciseId:"li-hammer",exerciseName:"Dumbbell hammer curl",set:i+1,reps:15,actualLbs:20,targetLbs:90,prescribedSeconds:null,cleanForm:true
+    }))});
+    const curlHistory=[curlFixture("qa-curl-new","2026-12-20"),curlFixture("qa-curl-old","2026-12-18")];
+    await ev("localStorage.setItem("+JSON.stringify(historyKey)+","+JSON.stringify(JSON.stringify([...curlHistory,...saved]))+");true");
+    await call("Page.navigate",{url:origin+"/v2"});
+    await wait("document.body.innerText.includes('FLEX COACH MIRROR') && !!document.querySelector('[aria-label=\"Choose workout\"]') && !!localStorage.getItem("+JSON.stringify(normalKey)+")");
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Training options').click();true");
+    await wait("document.querySelector('aside')?.getBoundingClientRect().height>0");
+    await ev(`(()=>{const s=document.querySelector('[aria-label="Choose workout"]');s.value='low-impact-pull';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await wait("JSON.parse(localStorage.getItem("+JSON.stringify(normalKey)+")||'{}').workoutId==='low-impact-pull'");
+    await ev("[...document.querySelectorAll('aside button')].find(b=>b.innerText.includes('Dumbbell hammer curl')).click();true");
+    await wait("document.querySelector('[data-testid=flex-load-review]')?.dataset.status==='review' && document.querySelector('[data-testid=flex-last-set]')?.textContent.includes('20 lb × 15')");
+    assert.equal(await ev("document.querySelector('input[placeholder=\"Enter target weight\"]').value"),"");
+    await ev("document.querySelector('[data-testid=flex-reuse-load]').click();true");
+    await wait("document.querySelector('input[placeholder=\"Enter target weight\"]').value==='20'");
+    assert.equal(await ev("document.querySelector('[aria-label=\"Set 1 actual weight pounds\"]').value"),"");
+    assert.equal(await ev("document.querySelector('[aria-label=\"Set 1 actual reps\"]').value"),"");
+    await ev("document.querySelector('[data-training-mode=glasses]').click();true");
+    await wait("document.querySelector('[data-testid=flex-training-stage]').dataset.mode==='glasses'");
+    assert.ok(await ev("!!document.querySelector('[aria-label=\"Set 1 actual weight pounds\"]')"));
+    assert.ok(await ev("document.documentElement.scrollWidth<=window.innerWidth+1"),"Phone strength comparison overflow");
+    // Apply a correction in synthetic history to verify immediate comparison
+    // refresh from StorageEvent and a conservative block on progression.
+    curlHistory[0].corrections=[{key:"li-hammer:0",actualLbs:17,reps:12,note:"QA correction"}];
+    await ev("localStorage.setItem("+JSON.stringify(historyKey)+","+JSON.stringify(JSON.stringify([...curlHistory,...saved]))+");window.dispatchEvent(new StorageEvent('storage',{key:"+JSON.stringify(historyKey)+"}));true");
+    await wait("document.querySelector('[data-testid=flex-last-set]')?.textContent.includes('17 lb × 12 (corrected)') && document.querySelector('[data-testid=flex-load-review]')?.dataset.status==='insufficient' && !document.querySelector('[data-testid=flex-reuse-load]')");
+    // Restore qualifying historical evidence, but apply a symptom hold in the
+    // disposable fixture. A real user has not started or changed permissions.
+    curlHistory[0].corrections=[];
+    await ev("localStorage.setItem("+JSON.stringify(historyKey)+","+JSON.stringify(JSON.stringify([...curlHistory,...saved]))+");localStorage.setItem('m3-flex:v2:symptom-hold:v1','1');true");
+    const loadedBefore=await ev("performance.timeOrigin");
+    await call("Page.reload");
+    await wait("performance.timeOrigin!=="+loadedBefore+" && !!document.querySelector('[data-testid=flex-last-set]')",30000);
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Training options').click();true");
+    await wait("document.querySelector('[data-testid=flex-load-review]')?.dataset.status==='held' && !document.querySelector('[data-testid=flex-reuse-load]')");
+    console.log("PASS browser strength comparison: exact exercise, two actual days, explicit target only, glasses actual inputs, correction refresh and symptom hold guard.");
+
   } else if (inventory) {
     // Technical verification of every library entry, not a visual/clinical
     // approval. No candidate is promoted by this test.
