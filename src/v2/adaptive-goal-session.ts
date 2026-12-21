@@ -49,3 +49,12 @@ export function buildGoalSession(profile: AdaptiveProfile, recoveryConcern: bool
   const sets = recoveryConcern ? 1 : profile.clearance === "restricted" ? 2 : 3;
   return restoreGoalSession(prefix+sets+":"+selected.slice(0,recoveryConcern?3:5).join(":"),profile);
 }
+
+// Quick review of the exact saved, individually permitted movement IDs.
+// This is a candidate for explicit review, not new clearance or an auto-start.
+export function buildPermittedSession(profile: AdaptiveProfile): V2Workout | undefined {
+  if (profile.clearance !== "restricted") return undefined;
+  const ids = SUPPORTED_CANDIDATES.filter(id=>isAllowed(id,profile));
+  if (!ids.length) return undefined;
+  return restoreGoalSession(prefix+"1:"+ids.join(":"),profile);
+}
