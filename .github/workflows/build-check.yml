@@ -10,7 +10,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,6 +27,7 @@ jobs:
         run: npm run build
 
       - name: Type check
+        id: type_check
         run: npx tsc --noEmit
 
       - name: Follow-along motion progress and phase clock regression
@@ -34,6 +35,7 @@ jobs:
           node scripts/test-motion-progress-gate.mjs
           node scripts/test-active-phase-clock.mjs
           node scripts/test-low-impact-circuit.mjs
+          node scripts/test-circuit-coaching.mjs
 
       - name: Follow-along browser loop and pause-recovery smoke
         run: |
@@ -83,10 +85,34 @@ jobs:
       - name: 3D asset builder syntax
         run: python3 -m py_compile scripts/assemble-coach-glb.py
 
-      - name: Full 19:40 live follow-along browser QA
+      - name: Full exercise library media inventory
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[full-cardio-qa]')
+        timeout-minutes: 10
+        run: |
+          export FLEX_QA_BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$FLEX_QA_BROWSER"
+          node scripts/test-low-impact-browser-live.mjs --inventory
+
+      - name: Upload exercise playback QA evidence
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[full-cardio-qa]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-flex-exercise-media-inventory
+          path: qa-results/exercise-media-inventory.json
+          if-no-files-found: warn
+
+      - name: Full 19:40 live follow-along browser QA
+        if: always() && steps.type_check.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[full-cardio-qa]')
         timeout-minutes: 28
         run: |
           export FLEX_QA_BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           test -x "$FLEX_QA_BROWSER"
           node scripts/test-low-impact-browser-live.mjs
+
+      - name: Upload full follow-along QA evidence
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[full-cardio-qa]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-flex-full-cardio-qa
+          path: qa-results/cardio-full-session.json
+          if-no-files-found: warn
