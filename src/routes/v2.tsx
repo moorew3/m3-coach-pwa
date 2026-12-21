@@ -50,7 +50,8 @@ import { M3GymRenderer } from "@/v2/renderer";
 import { hasApprovedRealTimeCoach } from "@/v2/rig-release";
 import { FLEX_PRESENCE_LABEL, resolveFlexPresence } from "@/v2/flex-presence";
 import { PremiumNav } from "@/components/PremiumNav";
-import { historySnapshot, saveWorkoutLog } from "@/v2/workout-log";
+import { FLEX_HISTORY_KEY, historySnapshot, readWorkoutLogs, saveWorkoutLog, type WorkoutLog } from "@/v2/workout-log";
+import { previousStrengthSessions, reviewRecordedLoad } from "@/v2/strength-history";
 import { circuitCueAt } from "@/v2/circuit-coaching";
 import { movementPermission, safetyConcern, SAFETY_HOLD_KEY } from "@/v2/premium-safety";
 import {
@@ -60,7 +61,7 @@ import {
 } from "@/v2/live-flex-bridge";
 import { readAthletePortrait, saveAthletePortrait } from "@/v2/athlete-portrait";
 import { WorkoutOpeningScene } from "@/v2/workout-opening-scene";
-import { recommendProgression, warmupPlanFor } from "@/v2/progression";
+import { warmupPlanFor } from "@/v2/progression";
 import { createV2Session, sessionExercise, v2SessionReducer } from "@/v2/session";
 import type { V2Mode, V2Session } from "@/v2/types";
 
@@ -120,6 +121,8 @@ function V2Coach() {
   const runId = useRef<string>("");
   const [actualWeights,setActualWeights] = useState<Record<string, number>>({});
   const [historyError,setHistoryError] = useState("");
+  const [historyLogs,setHistoryLogs] = useState<WorkoutLog[]>([]);
+  const [historyReadable,setHistoryReadable] = useState(false);
   const lastLogFingerprint = useRef("");
   const resetSession = (next: V2Session["workout"]) => {
     runId.current = crypto.randomUUID();
@@ -370,6 +373,24 @@ function V2Coach() {
   }, [session, hydrated, actualWeights]);
 
   useEffect(() => {
+    if (!hydrated || isCardioPreviewPage()) return;
+    const refresh = () => {
+      try { setHistoryLogs(readWorkoutLogs(window.localStorage)); setHistoryReadable(true); }
+      catch { setHistoryLogs([]); setHistoryReadable(false); }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key===FLEX_HISTORY_KEY || event.key===null) refresh();
+    };
+    refresh();
+    window.addEventListener("storage",onStorage);
+    window.addEventListener("focus",refresh);
+    return () => {
+      window.removeEventListener("storage",onStorage);
+      window.removeEventListener("focus",refresh);
+    };
+  }, [hydrated]);
+
+  useEffect(() => {
     if (!hydrated || isCardioPreviewPage() || !runId.current) return;
     const log=historySnapshot(runId.current,mountainDayKey(),session,actualWeights);
     const fingerprint=JSON.stringify([log.id,log.ended,log.sets]);
@@ -378,7 +399,9 @@ function V2Coach() {
       saveWorkoutLog(window.localStorage,log);
       lastLogFingerprint.current=fingerprint;
       setHistoryError("");
-    } catch { setHistoryError("Workout history could not be saved. Your current session is still available."); }
+      setHistoryLogs(readWorkoutLogs(window.localStorage));
+      setHistoryReadable(true);
+    } catch { setHistoryReadable(false); setHistoryLogs([]); setHistoryError("Workout history could not be saved. Your current session is still available."); }
   }, [hydrated,session,actualWeights]);
 
   useEffect(() => {
@@ -434,24 +457,15 @@ function V2Coach() {
   const targetWeight = exercise ? session.targetWeights[exercise.id] ?? 0 : 0;
   const warmups = exercise ? warmupPlanFor(exercise, targetWeight, 5) : [];
   const setEntries = exercise ? session.setResults[exercise.id] ?? [] : [];
-  const completedResults =
-    exercise?.category === "strength"
-      ? setEntries.slice(0, exercise.sets).filter(
-          (entry): entry is { reps: number; cleanForm: boolean } =>
-            typeof entry?.reps === "number" && typeof entry?.cleanForm === "boolean",
-        )
-      : [];
-  const progression =
-    exercise?.category === "strength" &&
-    completedResults.length === exercise.sets &&
-    targetWeight > 0
-      ? recommendProgression({
-          exercise,
-          currentWeight: targetWeight,
-          results: completedResults,
-          previousTopRangeStreak: 0,
-        })
-      : null;
+  const priorStrength = useMemo(() => previousStrengthSessions(historyLogs,exercise,runId.current,mountainDayKey()),
+    [historyLogs,exercise,runId.current,session.workout.id,session.phase]);
+  const lastStrength = priorStrength[0];
+  const lastSet = lastStrength?.sets.find(set=>set.set===session.setIndex+1);
+  const loadReview = reviewRecordedLoad(priorStrength,exercise,historyReadable && presetAllowed() && !safetyHold && readSavedPhysiqueGoal().clearance==="cleared");
+  // Reuse is an explicit paused, pre-workout target action, never an actual
+  // set entry, automatic load change, or bypass of movement permissions.
+  const allowReuseLoad = session.phase==="ready" && !session.running && !safetyHold &&
+    historyReadable && loadReview.previousLoad!==null && presetAllowed();
 
   const giveFeedback = useCallback(
     (cue: string) => {
@@ -1213,6 +1227,8 @@ function V2Coach() {
                 <p className="text-xs font-semibold text-cyan-200">{stageShowsVideo && stageDemoRole !== "flex" ? "Athlete demo · Flex coaching" : "Flex coaching"} · {session.phase}</p>
                 <h2 className="text-lg font-black leading-tight sm:text-2xl">{stageTitle}</h2>
                 <p className="mt-1 text-xs text-white/75">{exercise?.seconds ? `${exercise.seconds}s` : exercise?.reps ?? ""} · Set {Math.min(session.setIndex+1,exercise?.sets??1)}/{exercise?.sets??1}{targetWeight>0 ? ` · ${targetWeight} lb target`:""}</p>
+                {lastSet && lastSet.actualLbs!==null && lastSet.reps!==null && ["ready","work","rest"].includes(session.phase) &&
+                  <p data-testid="flex-last-set" className="mt-1 text-[11px] text-white/55">Last set {lastSet.set}: {lastSet.actualLbs} lb × {lastSet.reps}{lastSet.corrected?" (corrected)":""}</p>}
               </div>
               <button type="button" aria-label={focusMode?"Exit full-screen training":"Full-screen training"} onClick={() => void toggleFocus()} className="grid size-11 shrink-0 place-items-center rounded-xl border border-white/15" >
                 {focusMode?<Minimize className="size-5"/>:<Maximize className="size-5"/>}
@@ -1662,6 +1678,24 @@ function V2Coach() {
                     <span className="text-sm font-black text-white/50">lb</span>
                   </div>
                 </label>
+                <div className="mt-3 border-t border-white/10 pt-3" data-testid="flex-prior-strength">
+                  <p className="text-xs font-bold text-white/80">Previous recorded performance</p>
+                  {!historyReadable ? <p className="mt-1 text-xs text-amber-100">History unavailable; no load comparison.</p>
+                    : lastStrength ? <>
+                      <p className="mt-1 text-[11px] text-white/55">{lastStrength.day}{lastStrength.ended?"":" · incomplete session"} · exact exercise</p>
+                      <div className="mt-2 space-y-1">
+                        {lastStrength.sets.map((set,index)=><p key={index} className="text-xs text-white/75">
+                          Set {set.set}: {set.actualLbs===null?"Weight not logged":set.actualLbs+" lb"} · {set.reps===null?"reps not logged":set.reps+" reps"}{set.corrected?" · corrected":""}
+                        </p>)}
+                      </div>
+                      <p data-testid="flex-load-review" data-status={loadReview.status} className="mt-2 text-xs leading-relaxed text-white/65">{loadReview.message}</p>
+                      {allowReuseLoad && <button type="button" data-testid="flex-reuse-load" className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/25 px-3 text-xs font-bold text-cyan-100"
+                        onClick={()=>{
+                          if (session.phase!=="ready" || session.running || !presetAllowed() || readSavedPhysiqueGoal().clearance!=="cleared" || loadReview.previousLoad===null) return;
+                          dispatch({type:"set-target-weight",exerciseId:exercise.id,weight:loadReview.previousLoad});
+                        }}>Use {loadReview.previousLoad} lb as target</button>}
+                    </> : <p className="mt-1 text-xs text-white/55">No previous actual sets for this exercise on this device.</p>}
+                </div>
                 {warmups.length > 0 && (
                   <div className="mt-3 space-y-1">
                     {warmups.map((step) => (
@@ -1689,8 +1723,7 @@ function V2Coach() {
                     </div>
                   </div>
                 )}
-                {(session.mode === "manual" || session.mode === "coach" || session.mode === "shadow") && (
-                  <div className="mt-4 border-t border-white/10 pt-3">
+                <div className="mt-4 border-t border-white/10 pt-3">
                     <p className="text-[10px] font-black uppercase tracking-[.24em] text-white/50">Actual sets</p>
                     <div className="mt-2 space-y-2">
                       {Array.from({ length: exercise.sets }, (_, index) => {
@@ -1735,16 +1768,7 @@ function V2Coach() {
                         );
                       })}
                     </div>
-                    {progression && (
-                      <div className="mt-3 rounded-xl bg-cyan-300/10 p-3">
-                        <p className="text-xs font-black uppercase text-cyan-300">
-                          Next workout: {progression.action}
-                        </p>
-                        <p className="mt-1 text-sm">{progression.reason}</p>
-                      </div>
-                    )}
                   </div>
-                )}
               </section>
             )}
 
