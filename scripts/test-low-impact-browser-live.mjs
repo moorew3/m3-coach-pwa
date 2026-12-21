@@ -131,7 +131,7 @@ try {
     localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
   } catch {}` });
   if (mirrorQA) {
-    await call("Page.addScriptToEvaluateOnNewDocument",{source:`window.__musicGainTargets=[]; const setTarget=AudioParam.prototype.setTargetAtTime; AudioParam.prototype.setTargetAtTime=function(value,...rest){window.__musicGainTargets.push(value);return setTarget.call(this,value,...rest)};`});
+    await call("Page.addScriptToEvaluateOnNewDocument",{source:`window.__musicGainTargets=[]; window.__motivationStarts=[]; const sourceStart=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...args){sourceStart.apply(this,args);if(this.buffer && this.buffer.duration>37 && this.buffer.duration<39 && args.length===3)window.__motivationStarts.push(args.slice(1));}; const setTarget=AudioParam.prototype.setTargetAtTime; AudioParam.prototype.setTargetAtTime=function(value,...rest){window.__musicGainTargets.push(value);return setTarget.call(this,value,...rest)};`});
     await call("Page.navigate",{url:origin+"/v2"});
     const state=()=>ev(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})||'{}')`);
     await wait(`document.body.innerText.includes('FLEX COACH MIRROR') && !!document.querySelector('[aria-label="Choose workout"]') && !!localStorage.getItem(${JSON.stringify(normalKey)})`);
@@ -185,6 +185,34 @@ try {
     await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='false'");
     assert.equal(await ev("window.__musicGainTargets.at(-1)"),0.55);
     assert.equal(await ev("document.querySelector('[data-testid=flex-music-track]').paused"),false);
+    // All 12 exact phrase segments must decode and start on the real shared
+    // browser audio graph while paused. Music continues under the first preview.
+    await ev("document.querySelector('[data-testid=preview-marcus-motivation]').closest('details').open=true;true");
+    assert.equal(await ev("document.querySelector('[data-testid=toggle-marcus-motivation]').getAttribute('aria-pressed')"),"false");
+    const offsets=[0,3.18,6.10,8.83,12.10,14.87,18.18,20.90,24.15,26.96,30.68,34.20];
+    for (const [index, offset] of offsets.entries()) {
+      await ev("document.querySelector('[data-testid=preview-marcus-motivation]').click();true");
+      await wait("window.__motivationStarts.length==="+(index+1),20000);
+      assert.ok(Math.abs((await ev("window.__motivationStarts.at(-1)[0]"))-offset)<.001);
+      await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='true'");
+      if (index===0) {
+        const t=await ev("document.querySelector('[data-testid=flex-music-track]').currentTime");
+        await sleep(700);
+        assert.ok(await ev("document.querySelector('[data-testid=flex-music-track]').currentTime>"+(t+.25)));
+      }
+      await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='false'",8000);
+    }
+    await ev("document.querySelector('[data-testid=toggle-marcus-motivation]').click();true");
+    await wait("localStorage.getItem('m3-flex:marcus-motivation:v1')==='on'");
+    await ev("document.querySelector('[aria-label=\"Start workout\"]')?.click();document.querySelector('[aria-label=\"Resume workout\"]')?.click();true");
+    await wait("JSON.parse(localStorage.getItem("+JSON.stringify(normalKey)+")||'{}').session?.running===true");
+    await wait("window.__motivationStarts.length>12",90000);
+    await ev("document.querySelector('[aria-label=\"Pause workout\"]').click();true");
+    await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='false'");
+    const stoppedCount=await ev("window.__motivationStarts.length");
+    await sleep(1500);
+    assert.equal(await ev("window.__motivationStarts.length"),stoppedCount);
+    console.log("PASS Marcus motivation: all twelve segments decoded/played; music advanced, opt-in reminder automatically started, pause cancelled voice.");
     console.log("PASS mirror: same moving demonstration in all modes, three screen sizes, local music advances under Marcus with nonzero duck and restored gain.");
   } else if (historyQA) {
     // A synthetic history only in this disposable, loopback browser. Do not
