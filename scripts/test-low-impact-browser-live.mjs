@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 const smoke = process.argv.includes("--smoke");
 const demoLibrary = process.argv.includes("--demo-library");
 const inventory = process.argv.includes("--inventory");
+const mirrorQA = process.argv.includes("--mirror");
 const historyQA = process.argv.includes("--history");
 const castReview = process.argv.includes("--athlete-cast");
 const bandReview = castReview || process.argv.includes("--band-review");
@@ -129,7 +130,50 @@ try {
     sessionStorage.setItem('m3-v2-entrance-seen','1');
     localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
   } catch {}` });
-  if (historyQA) {
+  if (mirrorQA) {
+    await call("Page.addScriptToEvaluateOnNewDocument",{source:`window.__musicGainTargets=[]; const setTarget=AudioParam.prototype.setTargetAtTime; AudioParam.prototype.setTargetAtTime=function(value,...rest){window.__musicGainTargets.push(value);return setTarget.call(this,value,...rest)};`});
+    await call("Page.navigate",{url:origin+"/v2"});
+    await wait("document.body.innerText.includes('FLEX COACH MIRROR') && !!document.querySelector('[aria-label=\"Choose workout\"]')");
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Training options').click();true");
+    await ev(`(()=>{const s=document.querySelector('[aria-label="Choose workout"]');const o=[...s.options].find(o=>o.value==='pull-arms');if(!o)throw Error('Fixture workout missing');s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await wait("document.querySelector('[data-testid=coach-motion]')?.getAttribute('aria-label').includes('Lat') && document.querySelector('[data-training-mode=coach]')");
+    const label=await ev("document.querySelector('[data-testid=coach-motion]').getAttribute('aria-label')");
+    const stage=()=>ev("document.querySelector('[data-testid=coach-motion]')?.getAttribute('aria-label')");
+    for(const mode of ["coach","manual","shadow","glasses"]) {
+      await ev(`document.querySelector('[data-training-mode=${mode}]').click();true`);
+      await wait(`document.querySelector('[data-testid=flex-training-stage]').dataset.mode==='${mode}'`);
+      assert.equal(await stage(),label,"Exercise changed with training mode");
+      assert.ok(await ev("document.querySelector('[data-testid=coach-motion]').getBoundingClientRect().height>100"));
+    }
+    for (const [display,width,height] of [["phone",390,844],["mirror",1080,1920],["glasses",640,360]]) {
+      await call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:display==="phone"});
+      await ev(`(()=>{const s=document.querySelector('[aria-label=Display]');s.value='${display}';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+      await wait(`document.querySelector('[data-testid=flex-training-stage]').dataset.display==='${display}'`);
+      assert.equal(await stage(),label);
+      assert.ok(await ev("document.documentElement.scrollWidth<=window.innerWidth+1"),"Display overflow: "+display);
+    }
+    // Anonymous synthetic local WAV only. No user's music is uploaded or accessed.
+    await ev(`(()=>{const rate=8000,n=rate*60,b=new ArrayBuffer(44+n*2),v=new DataView(b);const word=(p,s)=>[...s].forEach((c,i)=>v.setUint8(p+i,c.charCodeAt(0)));word(0,'RIFF');v.setUint32(4,36+n*2,true);word(8,'WAVE');word(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);word(36,'data');v.setUint32(40,n*2,true);for(let i=0;i<n;i++)v.setInt16(44+i*2,Math.round(Math.sin(i*2*Math.PI*220/rate)*64),true);const dt=new DataTransfer();dt.items.add(new File([b],'QA-only.wav',{type:'audio/wav'}));const input=document.querySelector('[aria-label="Choose local music files"]');input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await wait("!!document.querySelector('[aria-label=\"Play music\"]')");
+    await ev("document.querySelector('[aria-label=\"Play music\"]').click();true");
+    await wait("document.querySelector('[data-testid=flex-music-track]').currentTime>0.1 && !document.querySelector('[data-testid=flex-music-track]').paused");
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Hide training options').click();true");
+    assert.ok(await ev("document.querySelector('aside').getBoundingClientRect().height===0"),"Options should be collapsed");
+    await call("Emulation.setDeviceMetricsOverride",{width:1080,height:1920,deviceScaleFactor:1,mobile:false});
+    const point=await ev(`(()=>{const b=document.querySelector('[aria-label="Start workout"]');b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    for(const type of ["mousePressed","mouseReleased"])await call("Input.dispatchMouseEvent",{type,...point,button:"left",clickCount:1});
+    await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='true'",30000);
+    assert.ok(await ev("window.__musicGainTargets.some(x=>x>0.14&&x<0.17)"),"Real shared audio graph did not duck music");
+    const t=await ev("document.querySelector('[data-testid=flex-music-track]').currentTime");
+    await sleep(1200);
+    assert.ok(await ev(`document.querySelector('[data-testid=flex-music-track]').currentTime>${t+0.25}`),"Music stopped during coaching");
+    await wait("(()=>{const v=document.querySelector('[data-testid=coach-motion] video');return v&&!v.paused&&v.currentTime>0.1&&v.muted})()",30000);
+    await ev("document.querySelector('[aria-label=\"Pause workout\"]').click();true");
+    await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='false'");
+    assert.equal(await ev("window.__musicGainTargets.at(-1)"),0.55);
+    assert.equal(await ev("document.querySelector('[data-testid=flex-music-track]').paused"),false);
+    console.log("PASS mirror: same moving demonstration in all modes, three screen sizes, local music advances under Marcus with nonzero duck and restored gain.");
+  } else if (historyQA) {
     // A synthetic history only in this disposable, loopback browser. Do not
     // seed real accounts, real measurements, or production history.
     const historyKey="m3-flex:v2:workout-history:v1";

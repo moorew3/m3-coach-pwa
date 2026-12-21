@@ -41,7 +41,12 @@ export function localCoachReply(message: string, context: LocalCoachContext): st
     return "I cannot reliably see your form right now. " + (context.cues?.join(" ") || "Keep the movement controlled.");
   }
   if (/motivat|encourag|give up|keep going/.test(q))
-    return "Focus on the next controlled repetition, not rushing the whole workout. " + (context.target ? "Your target is " + context.target + ". " : "") + "Finish only what you can perform safely.";
+    return [
+      "You showed up for yourself today. Take it one controlled repetition at a time.",
+      "No rush. The goal is steady progress, not proving anything in one set.",
+      "You've got time. Adjust the load or rest if that's what you need.",
+      "Every safe, intentional effort counts. Keep listening to your body.",
+    ].find(line => line !== prior && !(context.dialogue ?? []).slice(-6).includes("Flex: " + line)) || "Take a breath and reset. It's okay to take a break.";
   if (/protein|nutrition|eat|meal|drink|hydration/.test(q))
     return "Fuel consistently and drink water. For individualized nutrition targets, use your nutrition plan. I cannot calculate a personalized intake from this workout alone.";
   if (/how|technique|form|breath|explain|show|exercise|movement|why/.test(q))

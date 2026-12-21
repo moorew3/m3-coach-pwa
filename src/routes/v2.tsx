@@ -5,6 +5,8 @@ import {
   Check, Eye, Glasses, Hand, Maximize, Minimize, Pause, Play,
   RotateCcw, UserRound, Volume2, VolumeX,
 } from "lucide-react";
+import { FlexMusic } from "@/components/FlexMusic";
+import { mirrorLight, mirrorMotivation, type MirrorDisplay } from "@/v2/mirror-presentation";
 import { CoachMotion } from "@/components/CoachMotion";
 import { ActivePhaseClock } from "@/v2/active-phase-clock";
 import { exerciseDemoRole, exerciseDemoLabel, coachPresenceDuringDemo } from "@/v2/exercise-demo-role";
@@ -22,7 +24,7 @@ import {
   repsIn, setCommandHandler, setConversationHandler, startListening,
   stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn,
 } from "@/lib/voice-commands";
-import { V2_VIEWPOINTS, V2_WORKOUTS, viewpointFor } from "@/v2/catalog";
+import { V2_VIEWPOINTS, V2_WORKOUTS } from "@/v2/catalog";
 import { LOW_IMPACT_STRENGTH, LOW_IMPACT_CARDIO, LOW_IMPACT_CARDIO_DRAFT, isPrivateCardioPreview } from "@/v2/low-impact-program";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
 import { compactSessions, rotatingSession, trainingWeek } from "@/v2/compact-sessions";
@@ -65,7 +67,7 @@ export const Route = createFileRoute("/v2")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "M3 Coach V2 — Interactive Training" },
+      { title: "FLEX COACH MIRROR — M3 Flex" },
       {
         name: "description",
         content: "Approved real-coach motion, a shared workout, and opt-in on-device movement tracking.",
@@ -144,6 +146,8 @@ function V2Coach() {
   const [focusMode, setFocusMode] = useState(false);
   const stageRef = useRef<HTMLElement>(null);
   const [advanced, setAdvanced] = useState(false);
+  const [display, setDisplay] = useState<MirrorDisplay>("phone");
+  const [edgeLight, setEdgeLight] = useState(true);
   const presetAllowed = () => {
     const profile = readSavedPhysiqueGoal();
     const personalized = session.workout.id.startsWith("goal-v1:");
@@ -395,7 +399,6 @@ function V2Coach() {
   }, []);
 
   const exercise = sessionExercise(session);
-  const viewpoint = viewpointFor(session.mode);
   const media = approvedCoachMedia(exercise);
   const recoveredMedia = recoveredMotionFor(exercise);
   const candidatePreview = sessionDemoPreview(exercise);
@@ -668,6 +671,7 @@ function V2Coach() {
           dispatch({ type: "set-mode", mode: "coach" });
           return;
         case "cameraOn":
+          setAdvanced(true);
           void startCamera(patternFor(exercise?.motionKey) ?? patternFor(exercise?.id));
           return;
         case "cameraOff":
@@ -986,8 +990,6 @@ function V2Coach() {
 
   const stageTitle = session.phase === "complete" ? "Workout complete"
     : session.phase === "rest" ? "Rest / get ready" : session.phase === "transition" && circuit ? "Next: " + (exercise?.name ?? "") : exercise?.name ?? "";
-  const showCoach = session.mode === "coach" || session.mode === "shadow";
-  const glasses = session.mode === "glasses";
   const isFighterMovement = exercise?.category === "boxing" || exercise?.category === "kickboxing";
   const guardClip = isFighterMovement ? coachMotionFor("guardReset") : undefined;
   // A locally staged review candidate is opt-in and never replaces approved media.
@@ -1013,9 +1015,9 @@ function V2Coach() {
     ? exercise.motionKey === "boxingCombination" ? 1.017 : 1.05
     : 1;
   // Prefer existing audited video demonstrations over procedural motion in split mode.
-  // Do not remove the original rig or change first-person/glasses behavior.
-  const realTimeRigReady = !circuit && (glasses || (showCoach && !splitCoachDemo)) && hasApprovedRealTimeCoach(exercise?.motionKey);
-  const stageShowsVideo = Boolean(showCoach && !realTimeRigReady && stageMedia);
+  // Preserve the approved rig as an explicit alternative; every mode uses the same stage.
+  const realTimeRigReady = !circuit && !splitCoachDemo && hasApprovedRealTimeCoach(exercise?.motionKey);
+  const stageShowsVideo = Boolean(!realTimeRigReady && stageMedia);
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
     speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking,
@@ -1025,7 +1027,7 @@ function V2Coach() {
 
   return (
     <main className="min-h-dvh bg-[#080b0f] text-white">
-      <div className="mx-auto max-w-7xl px-3 py-3 sm:px-5">
+      <div className={display === "glasses" ? "mx-auto max-w-3xl px-2 py-2" : "mx-auto max-w-6xl px-3 py-3 sm:px-5"}>
         <input
           ref={athletePicker}
           type="file"
@@ -1052,7 +1054,7 @@ function V2Coach() {
             <p className="text-[10px] font-black uppercase tracking-[.32em] text-cyan-300">
               M3 Flex
             </p>
-            <h1 className="mt-1 text-lg font-black">Train</h1>
+            <h1 className="mt-1 text-lg font-black tracking-wide">FLEX COACH MIRROR</h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {advanced && <a
@@ -1064,6 +1066,7 @@ function V2Coach() {
             </a>}
             <button
               type="button"
+              hidden={!advanced}
               onClick={() => {
                 if (session.running) dispatch({ type: "pause" });
                 setShowOpening(true);
@@ -1073,7 +1076,7 @@ function V2Coach() {
             >
               Replay intro
             </button>
-            <button type="button" aria-expanded={advanced} onClick={() => setAdvanced(v => !v)}
+            <button type="button" aria-expanded={advanced} onClick={() => { if (advanced) stopCamera(); setAdvanced(v => !v); }}
               className="min-h-11 rounded-xl border border-white/10 px-3 text-xs font-semibold text-white/75">
               {advanced ? "Hide training options" : "Training options"}
             </button>
@@ -1087,22 +1090,14 @@ function V2Coach() {
               resetSession(boxing);
               dispatch({ type: "set-mode", mode: "shadow" });
             }}
+            hidden={!advanced}
             className="min-h-11 max-w-[48%] rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-[11px] font-black uppercase leading-tight tracking-wide text-cyan-200"
           >
             Boxing + Kickboxing
           </button>
           </div>
         </header>
-        <div
-          role="status"
-          aria-live="polite"
-          data-flex-presence={flexPresence}
-          className="mt-2 flex min-h-10 items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/35 px-3 text-xs"
-        >
-          <span className="font-black text-cyan-200">{coachPresenceDuringDemo({ presence: flexPresence, splitCoachDemo, stageShowsVideo, role: stageDemoRole }) ?? FLEX_PRESENCE_LABEL[flexPresence]}</span>
-          <span className="text-white/50">Voice · {FLEX_VOICE_NAME}</span>
-        </div>
-        {advanced && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-300/25 bg-cyan-300/[.07] px-4 py-3">
+        {advanced && !session.running && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-300/25 bg-cyan-300/[.07] px-4 py-3">
           <div>
             <p className="text-xs font-black text-cyan-200">Your shorter training sessions · maximum 6 movements.</p>
             <p className="mt-1 text-xs text-white/65">Today's session: {todaySession().title} · {todaySession().exercises.length} movements. Longer routines rotate across separate days; the full library is preserved.</p>
@@ -1155,10 +1150,10 @@ function V2Coach() {
           </p>
         )}
 
-        <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <section ref={stageRef} data-testid="flex-training-stage" className={focusMode
-            ? "fixed inset-0 z-50 flex h-dvh flex-col overflow-auto bg-[#070c12] text-white"
-            : "flex min-h-[440px] flex-col self-start overflow-hidden rounded-3xl border border-white/10 bg-[#070c12]"}>
+        <div className="mt-3 grid gap-3">
+          <section ref={stageRef} data-testid="flex-training-stage" data-display={display} data-mode={session.mode} data-light={edgeLight ? mirrorLight(session.phase, session.running, safetyHold) : "off"} style={{borderColor:edgeLight ? mirrorLight(session.phase, session.running, safetyHold) : undefined}} className={focusMode
+            ? "fixed inset-0 z-50 flex h-dvh flex-col overflow-auto border-2 bg-[#070c12] text-white"
+            : "flex min-h-[440px] flex-col self-start overflow-hidden rounded-2xl border-2 border-white/10 bg-[#070c12]"}>
             <div className="flex items-center justify-between gap-3 border-b border-white/10 p-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-cyan-200">{stageShowsVideo && stageDemoRole !== "flex" ? "Athlete demo · Flex coaching" : "Flex coaching"} · {session.phase}</p>
@@ -1169,14 +1164,14 @@ function V2Coach() {
                 {focusMode?<Minimize className="size-5"/>:<Maximize className="size-5"/>}
               </button>
             </div>
-            <div className={session.mode === "manual" ? "hidden" : focusMode ? "relative flex min-h-[180px] flex-1 flex-col bg-black" : "relative flex min-h-[280px] flex-col bg-black sm:min-h-[420px]"}>
+            <div className={focusMode ? "relative flex min-h-[220px] flex-1 flex-col bg-black" : display === "mirror" ? "relative h-[min(70dvh,820px)] min-h-[280px] bg-black" : "relative h-[min(56dvh,620px)] min-h-[260px] bg-black"}>
             {/* Live lip-sync is not approved; never display a simulated talking face. */}
             {realTimeRigReady && <M3GymRenderer session={session} />}
             {stageShowsVideo && stageMedia && (
               <CoachMotion
                 key={circuit ? motionCycle : stageMedia.url}
                 url={seekableExerciseVideoUrl(stageMedia.url)}
-                playing={showCoach && videoPlaying}
+                playing={videoPlaying}
                 rate={videoRate}
                 stableFraming={stableCoachFraming}
                 cycleKey={circuit ? motionCycle : `${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase === "rest" ? "rest" : "work"}`}
@@ -1186,7 +1181,7 @@ function V2Coach() {
                 label={exerciseDemoLabel(stageDemoRole, exercise?.name ?? "movement")}
               />
             )}
-            {showCoach && !realTimeRigReady && !stageMedia && (
+            {!realTimeRigReady && !stageMedia && (
               <div
                 className="absolute inset-0 grid place-items-center bg-[#070c12] p-5"
                 data-testid="motion-pending-stage"
@@ -1199,44 +1194,9 @@ function V2Coach() {
                 </div>
               </div>
             )}
-            {glasses && !realTimeRigReady && (
-              <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_center,#142630,#05090d_65%)]">
-                <div className="w-[85%] max-w-lg rounded-2xl border border-cyan-300/35 bg-cyan-300/5 p-6">
-                  <p className="text-xs font-black uppercase tracking-[.25em] text-cyan-300">
-                    Glasses / first-person HUD
-                  </p>
-                  <p className="mt-4 text-3xl font-black">{stageTitle}</p>
-                  <p className="mt-2 text-lg text-cyan-200">
-                    {session.phaseSecondsLeft !== null
-                      ? `${session.phaseSecondsLeft}s remaining`
-                      : exercise?.reps ?? "Follow your session"}
-                  </p>
-                  <p className="mt-4 text-xs leading-relaxed text-white/50">
-                    This is a compact phone HUD. Wearable display integration is not yet verified.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {glasses && realTimeRigReady && (
-              <div className="pointer-events-none absolute bottom-[104px] left-3 z-[4] rounded-xl border border-cyan-300/35 bg-black/70 px-3 py-2 text-xs font-black text-cyan-200">
-                FIRST-PERSON · {session.phaseSecondsLeft !== null
-                  ? `${session.phaseSecondsLeft}s remaining`
-                  : exercise?.reps}
-              </div>
-            )}
             </div>
-            <div className={session.mode === "manual" ? "relative min-h-[280px] flex-1 bg-black" : "relative border-t border-white/10"}>
-            <V2TrainingCamera
-              session={session}
-              onCue={giveFeedback}
-              onRepCapture={captureReps}
-              stance={boxingStance}
-              onBoxingSnapshot={receiveBoxing}
-              onRoundSummary={reportRound}
-            />
-            </div>
-
+            {safetyHold && <p role="alert" className="border-t border-amber-300/40 px-3 py-2 text-sm font-bold text-amber-200">Workout held for safety. Stop the movement and exit full-screen to review permissions.</p>}
+            {circuit && !LOW_IMPACT_CARDIO_DRAFT.releaseReady && <p className="px-3 py-1 text-xs text-amber-200">Development QA preview: not released.</p>}
             <div className="border-t border-white/10 p-3">
               <div className="rounded-xl bg-black/60 p-2">
                 <div className="flex items-center justify-between gap-3">
@@ -1280,6 +1240,14 @@ function V2Coach() {
                     </button>}
                   </div>
                 </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]" role="status" data-flex-presence={flexPresence}>
+                  <span className="text-cyan-200">{coachPresenceDuringDemo({ presence: flexPresence, splitCoachDemo, stageShowsVideo, role: stageDemoRole }) ?? FLEX_PRESENCE_LABEL[flexPresence]}</span>
+                  <span className="text-white/50">Voice · {FLEX_VOICE_NAME}</span>
+                  <button type="button" onClick={() => void toggleVoice()} className="min-h-9 rounded-lg border border-white/15 px-2 text-white/80" aria-label={voiceOn ? "Mute coach" : "Unmute coach"}>{voiceOn ? <Volume2 className="size-4"/> : <VolumeX className="size-4"/>}</button>
+                </div>
+                {!presetAllowed() && <button type="button" onClick={() => { if (focusMode) void toggleFocus(); setShowGoal(true); window.scrollTo({top:0,behavior:"smooth"}); }} className="mt-2 min-h-10 rounded-lg border border-amber-300/40 px-3 text-xs text-amber-100">Review movement permissions</button>}
+                {!safetyHold && (!liveCue || (session.running && !recordedSpeechPlaying && session.elapsedSeconds % 25 < 6)) && <p className="mt-1 text-xs text-white/60" data-testid="mirror-motivation">{mirrorMotivation(session.phase, session.running, session.elapsedSeconds, safetyHold)}</p>}
+                {!advanced && voiceError && <p role="alert" className="mt-1 text-xs text-amber-200">{voiceError}</p>}
                 {historyError && <p role="alert" className="mt-2 text-xs text-amber-200">{historyError}</p>}
                 {session.phase === "complete" && <a href="/progress" className="mt-2 block rounded-xl border border-cyan-300/30 p-2 text-center text-sm font-bold text-cyan-100">Review workout history</a>}
                 {circuit && session.phase === "transition" && <p className="mt-2 text-xs font-bold text-cyan-100">Recovery · put down your weights and prepare the next station. Pause if you need more time.</p>}
@@ -1290,9 +1258,30 @@ function V2Coach() {
                 )}
               </div>
             </div>
+            <FlexMusic safetyHold={safetyHold} />
           </section>
 
-          <aside className="space-y-3">
+          <aside className={advanced ? "grid items-start gap-3 md:grid-cols-2" : "hidden"} aria-label="Training options">
+            <section className="rounded-2xl border border-white/10 bg-white/[.035] p-3">
+              <label className="block text-xs font-bold text-white/75">Display
+                <select aria-label="Display" value={display} onChange={event => setDisplay(event.target.value as MirrorDisplay)} className="mt-2 min-h-11 w-full rounded-lg border border-white/15 bg-[#111920] px-3 text-sm">
+                  <option value="phone">Phone / tablet</option><option value="mirror">Mirror / TV</option><option value="glasses">Glasses-compatible screen</option>
+                </select>
+              </label>
+              <label className="mt-3 flex items-center gap-2 text-xs text-white/80"><input type="checkbox" checked={edgeLight} onChange={event=>setEdgeLight(event.target.checked)} /> Phase edge light</label>
+              <p className="mt-2 text-xs text-white/50">Same workout and moving demonstration. Screen lighting only; external LEDs and wearable display connections are not verified.</p>
+            </section>
+            <section className="rounded-2xl border border-white/10 bg-white/[.035] p-3">
+              <p className="mb-2 text-sm font-bold">Optional movement tracking</p>
+            <V2TrainingCamera
+              session={session}
+              onCue={giveFeedback}
+              onRepCapture={captureReps}
+              stance={boxingStance}
+              onBoxingSnapshot={receiveBoxing}
+              onRoundSummary={reportRound}
+            />
+            </section>
             <section className="rounded-3xl border border-white/10 bg-white/[.035] p-3">
               <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/35 p-2">
                 <div className="flex items-center gap-2">
@@ -1320,6 +1309,8 @@ function V2Coach() {
                   return (
                     <button
                       key={mode.id}
+                      aria-pressed={active}
+                      data-training-mode={mode.id}
                       type="button"
                       disabled={circuit && mode.id !== "coach"}
                       onClick={() => dispatch({ type: "set-mode", mode: mode.id })}
@@ -1374,7 +1365,7 @@ function V2Coach() {
               </section>
             )}
 
-            {advanced && showCoach && (
+            {advanced && (
               <section className="rounded-3xl border border-cyan-300/20 bg-cyan-300/[.04] p-3">
                 <p className="text-[10px] font-black uppercase tracking-[.18em] text-cyan-200">Flex · Personal coach</p>
                 <a href="/demo-library" target="_blank" rel="noopener noreferrer" className="mt-3 flex min-h-11 items-center justify-center rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-xs font-black text-cyan-100" onClick={(event) => { if (session.running) { event.preventDefault(); setLiveCue("Pause the workout before browsing the library."); } }}>Browse exercise demonstrations (new tab)</a>
@@ -1515,6 +1506,7 @@ function V2Coach() {
               <label className="text-[10px] font-black uppercase tracking-[.24em] text-white/50">
                 Workout
                 <select
+                  aria-label="Choose workout"
                   value={workoutId}
                   disabled={session.running}
                   onChange={(event) => {
