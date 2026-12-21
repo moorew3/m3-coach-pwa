@@ -13,6 +13,7 @@ const demoLibrary = process.argv.includes("--demo-library");
 const inventory = process.argv.includes("--inventory");
 const mirrorQA = process.argv.includes("--mirror");
 const historyQA = process.argv.includes("--history");
+const playbackQA = process.argv.includes("--playback");
 const castReview = process.argv.includes("--athlete-cast");
 const bandReview = castReview || process.argv.includes("--band-review");
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -128,7 +129,7 @@ try {
   // Synthetic clearance exists ONLY in this new disposable QA browser, never in the owner's account.
   await call("Page.addScriptToEvaluateOnNewDocument", { source: `try {
     sessionStorage.setItem('m3-v2-entrance-seen','1');
-    localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
+    if (!${playbackQA}) localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
   } catch {}` });
   if (mirrorQA) {
     await call("Page.addScriptToEvaluateOnNewDocument",{source:`window.__musicGainTargets=[]; window.__motivationStarts=[]; const sourceStart=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...args){sourceStart.apply(this,args);if(this.buffer && this.buffer.duration>37 && this.buffer.duration<39 && args.length===3)window.__motivationStarts.push(args.slice(1));}; const setTarget=AudioParam.prototype.setTargetAtTime; AudioParam.prototype.setTargetAtTime=function(value,...rest){window.__musicGainTargets.push(value);return setTarget.call(this,value,...rest)};`});
@@ -220,6 +221,75 @@ try {
     assert.equal(await ev("window.__motivationStarts.length"),stoppedCount);
     console.log("PASS Marcus motivation: all twelve segments decoded/played; music advanced, opt-in reminder automatically started, pause cancelled voice.");
     console.log("PASS mirror: same moving demonstration in all modes, three screen sizes, local music advances under Marcus with nonzero duck and restored gain.");
+  } else if (playbackQA) {
+    // Regression for a real stuck Start flow. Only this disposable browser
+    // has synthetic clinician permission values. No owner's settings/logs.
+    const goalKey="m3-flex:physique-goal:v1", historyKey="m3-flex:v2:workout-history:v1", holdKey="m3-flex:v2:symptom-hold:v1";
+    const permissions={clearance:"restricted",priorities:[],approvedMovements:["chest-press","lat-pulldown"]};
+    await call("Page.addScriptToEvaluateOnNewDocument",{source:`if(!localStorage.getItem(${JSON.stringify(goalKey)}))localStorage.setItem(${JSON.stringify(goalKey)},${JSON.stringify(JSON.stringify(permissions))});`});
+    await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await call("Page.navigate",{url:origin+"/v2"});
+    const state=()=>ev(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})||'{}')`);
+    await wait("!!document.querySelector('[aria-label=\"Choose workout\"]') && !!document.querySelector('[data-testid=load-permitted-session]')");
+    // Always reproduce the Monday treadmill ready screen even when CI runs
+    // on a different day. This does not depend on the owner's local clock.
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Training options').click();true");
+    await ev(`(()=>{const s=document.querySelector('[aria-label="Choose workout"]');s.value='weekly-mon:part-1';if(!s.value)throw Error('Monday fixture missing');s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})).workoutId==='weekly-mon:part-1'`);
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Hide training options').click();true");
+    await wait("!!document.querySelector('[data-testid=watch-demo]') && !!document.querySelector('[data-testid=load-permitted-session]')");
+    const before=await state();
+    const savedPermissions=await ev(`localStorage.getItem(${JSON.stringify(goalKey)})`);
+    assert.equal(before.session.phase,"ready");
+    await ev("document.querySelector('[aria-label=\"Start workout\"]').click();true");
+    await wait("document.querySelector('[data-testid=flex-live-cue]')?.textContent.includes('Review movement permissions')");
+    assert.equal((await state()).session.phase,"ready");
+    assert.equal(await ev("!!document.querySelector('[data-testid=physique-goal]')"),false,"Blocked Start opened cluttered settings");
+    const clickActual=async selector=>{
+      const point=await ev(`(()=>{const b=document.querySelector(${JSON.stringify(selector)});b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      for(const type of ["mousePressed","mouseReleased"])await call("Input.dispatchMouseEvent",{type,...point,button:"left",clickCount:1});
+    };
+    await clickActual("[data-testid=watch-demo]");
+    await wait("!!document.querySelector('[data-testid=watch-only-status]') && !!document.querySelector('[data-testid=coach-motion] video') && !document.querySelector('[data-testid=coach-motion] video').paused",30000);
+    const playingNow=await ev("document.querySelector('[data-testid=coach-motion] video').currentTime");
+    await wait(`Math.abs(document.querySelector('[data-testid=coach-motion] video').currentTime-${playingNow})>0.15`,10000);
+    await sleep(1200);
+    assert.equal((await state()).session.elapsedSeconds,0);
+    assert.deepEqual((await state()).session.completedSetIds,[]);
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(historyKey)})`),null);
+    await clickActual("[data-testid=watch-demo]");
+    await wait("document.querySelector('[data-testid=coach-motion] video').paused");
+    await clickActual("[data-testid=load-permitted-session]");
+    await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})).workoutId==='goal-v1:1:chest-press:lat-pulldown'`);
+    const reviewed=await state();
+    assert.equal(reviewed.session.phase,"ready");
+    assert.equal(reviewed.session.elapsedSeconds,0);
+    assert.deepEqual(reviewed.session.completedSetIds,[]);
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(goalKey)})`),savedPermissions);
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(historyKey)})`),null);
+    assert.equal(await ev("!!document.querySelector('[data-testid=load-permitted-session]')"),false);
+    assert.ok(await ev("document.documentElement.scrollWidth<=window.innerWidth+1"));
+    // The explicit Start (not the load) starts actual playback. All results
+    // are synthetic and isolated; no real workout has been performed.
+    await clickActual('[aria-label="Start workout"]');
+    await wait("!!document.querySelector('[aria-label=\"Pause workout\"]') && document.querySelector('[data-testid=coach-motion] video') && !document.querySelector('[data-testid=coach-motion] video').paused",30000);
+    await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})).session.elapsedSeconds>0`);
+    await clickActual('[aria-label="Pause workout"]');
+    await wait("!!document.querySelector('[aria-label=\"Start workout\"]')");
+    assert.equal(await ev("document.querySelector('[aria-label=\"Complete set and advance\"]').disabled"),true);
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(historyKey)})`),null);
+    // Revoked permission and hold block resume, never clear the hold.
+    await ev(`localStorage.setItem(${JSON.stringify(holdKey)},'1');true`);
+    const oldOrigin=await ev("performance.timeOrigin");
+    await call("Page.reload");
+    await wait(`performance.timeOrigin!==${oldOrigin} && !!document.querySelector('[data-testid=workout-permission-actions]')`);
+    await clickActual('[aria-label="Start workout"]');
+    await wait("document.querySelector('[data-testid=flex-live-cue]')?.textContent.includes('Workout held after a symptom report')");
+    assert.equal(await ev("!!document.querySelector('[data-testid=load-permitted-session]')"),false);
+    assert.equal(await ev("!!document.querySelector('[data-testid=watch-demo]')"),false);
+    assert.equal(await ev("document.querySelector('[aria-label=\"Complete set and advance\"]').disabled"),true);
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(holdKey)})`),"1");
+    console.log("PASS blocked Start recovery: actual watch-only video progression, no workout timer/log, direct permitted session review with no goal changes, explicit Start playback, paused completion and symptom hold guards.");
   } else if (historyQA) {
     // A synthetic history only in this disposable, loopback browser. Do not
     // seed real accounts, real measurements, or production history.

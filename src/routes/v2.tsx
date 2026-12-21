@@ -12,7 +12,7 @@ import { ActivePhaseClock } from "@/v2/active-phase-clock";
 import { exerciseDemoRole, exerciseDemoLabel, coachPresenceDuringDemo } from "@/v2/exercise-demo-role";
 import { decideSarahCommand, installSarahWorkoutBridge, sarahPublicStatus, type SarahControlState, type SarahPlayer } from "@/v2/sarah-workout-bridge";
 import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY, PHYSIQUE_GOAL_CHANGED } from "@/components/PhysiqueGoal";
-import { restoreGoalSession } from "@/v2/adaptive-goal-session";
+import { buildPermittedSession, restoreGoalSession } from "@/v2/adaptive-goal-session";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
 import { localCoachReply } from "@/v2/local-coach";
@@ -151,6 +151,8 @@ function V2Coach() {
   const [focusMode, setFocusMode] = useState(false);
   const stageRef = useRef<HTMLElement>(null);
   const [advanced, setAdvanced] = useState(false);
+  const [watchDemoKey, setWatchDemoKey] = useState<string | null>(null);
+  useEffect(() => { setWatchDemoKey(null); }, [session.workout.id, session.exerciseIndex, session.setIndex, session.phase, session.running]);
   const [display, setDisplay] = useState<MirrorDisplay>("phone");
   const [edgeLight, setEdgeLight] = useState(true);
   const presetAllowed = () => {
@@ -158,6 +160,21 @@ function V2Coach() {
     const personalized = session.workout.id.startsWith("goal-v1:");
     return movementPermission(profile.clearance, personalized,
       personalized && Boolean(restoreGoalSession(session.workout.id, profile)), safetyHoldRef.current);
+  };
+  const canReplaceUnstarted = hydrated && !session.running && session.phase === "ready" &&
+    session.elapsedSeconds === 0 && session.completedSetIds.length === 0 &&
+    !Object.keys(session.setResults).length && !Object.keys(session.targetWeights).length && !Object.keys(actualWeights).length;
+  const permittedCandidate = canReplaceUnstarted && !safetyHold && !safetyHoldRef.current && !cardioPreview && !presetAllowed()
+    ? buildPermittedSession(readSavedPhysiqueGoal()) : undefined;
+  const loadPermittedForReview = () => {
+    if (!canReplaceUnstarted || safetyHoldRef.current || cardioPreview) return;
+    const next = buildPermittedSession(readSavedPhysiqueGoal());
+    if (!next) { setLiveCue("No saved individually permitted movement. Review movement permissions."); return; }
+    setWatchDemoKey(null);
+    resetSession(next);
+    setShowGoal(false);
+    setAdvanced(false);
+    setLiveCue("Permitted movements loaded for review. Confirm every setup, prescribed limit, and movement before Start. This has not started or logged a workout.");
   };
   const permissionMessage = () => safetyHoldRef.current
     ? "Workout held after a symptom report. Review the safety notice before starting again."
@@ -696,6 +713,7 @@ function V2Coach() {
           setLiveCue("Workout paused.");
           return;
         case "completeSet": {
+          if (!session.running || !presetAllowed()) { setLiveCue("Start or resume a permitted workout before completing a set."); return; }
           if (circuit) { setLiveCue("This follow-along interval ends automatically."); return; }
           if (session.phase !== "work") {
             setLiveCue("You are already between sets. The workout will continue automatically.");
@@ -970,7 +988,13 @@ function V2Coach() {
   const toggleWorkout = () => {
     if (session.running) { pauseWorkout(); return; }
 
-    if (!presetAllowed()) { setLiveCue(permissionMessage()); setShowGoal(true); return; }
+    if (!presetAllowed()) {
+      setWatchDemoKey(null);
+      setLiveCue(permissionMessage());
+      // Do not bury the player beneath settings when the user just wants
+      // to watch a demo or has a reviewable set of saved permissions.
+      return;
+    }
     if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) { setLiveCue("Personalized session no longer matches your saved movement permissions. Review your goal settings before starting."); return; }
     // A Start/Resume tap is a browser-approved user gesture. Use it to keep
     // coach audio unlocked across Coach, Shadow, Manual and Glasses scenes.
@@ -1035,7 +1059,7 @@ function V2Coach() {
 
   const startFromOpening = async () => {
     if (openingStarting) return;
-    if (!presetAllowed()) { setLiveCue(permissionMessage()); dismissOpening(); setShowGoal(true); return; }
+    if (!presetAllowed()) { setLiveCue(permissionMessage()); dismissOpening(); return; }
     if (session.workout.id.startsWith("goal-v1:") && !restoreGoalSession(session.workout.id, readSavedPhysiqueGoal())) { setLiveCue("Review your saved movement permissions before starting."); return; }
     setOpeningStarting(true);
     setVoiceError(null);
@@ -1043,7 +1067,7 @@ function V2Coach() {
     const attempt = ++openingAttempt.current;
     const started = await playMarcusCue("intro", true);
     if (attempt !== openingAttempt.current) return;
-    if (!presetAllowed()) { dismissOpening(); setOpeningStarting(false); setLiveCue(permissionMessage()); setShowGoal(true); return; }
+    if (!presetAllowed()) { dismissOpening(); setOpeningStarting(false); setLiveCue(permissionMessage()); return; }
     if (started) setVoiceOn(true);
     else {
       setVoiceOn(false);
@@ -1075,7 +1099,7 @@ function V2Coach() {
   const stagePreloadUrl = circuit ? (reviewBand && nextCircuitExercise?.motionKey === "bandPullApart" ? reviewBandPath : nextCircuitExercise ? approvedCoachMedia(nextCircuitExercise)?.url : undefined) : isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
-  const videoPlaying = session.running && (!circuit || voiceOn) && (motionPhase ||
+  const guidedVideoPlaying = session.running && (!circuit || voiceOn) && (motionPhase ||
     (session.phase === "rest" && isFighterMovement && Boolean(guardClip)));
   // Full 6s technique demonstrations play seven complete guard-to-guard
   // cycles within the 40s bell. The full-length combo is nearly 1:1.
@@ -1086,6 +1110,13 @@ function V2Coach() {
   // Preserve the approved rig as an explicit alternative; every mode uses the same stage.
   const realTimeRigReady = !circuit && !splitCoachDemo && hasApprovedRealTimeCoach(exercise?.motionKey);
   const stageShowsVideo = Boolean(!realTimeRigReady && stageMedia);
+  // Watch-only demonstration playback never dispatches session actions,
+  // unlocks voice/microphone, starts a timer, or creates workout logs.
+  const demoKey = `${motionCycle}:${stageMedia?.url ?? ""}`;
+  const canWatchDemo = hydrated && stageShowsVideo && !session.running && !safetyHold &&
+    !safetyHoldRef.current && !usesReviewBand && session.phase === "ready";
+  const watchingDemo = canWatchDemo && watchDemoKey === demoKey;
+  const videoPlaying = guidedVideoPlaying || watchingDemo;
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
     speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking,
@@ -1292,8 +1323,8 @@ function V2Coach() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => dispatch({ type: "complete-set" })}
-                      disabled={circuit || session.phase !== "work"}
+                      onClick={() => { if (session.running && presetAllowed()) dispatch({ type: "complete-set" }); }}
+                      disabled={circuit || session.phase !== "work" || !session.running || !presetAllowed()}
                       className="grid size-11 place-items-center rounded-xl bg-white/15 disabled:opacity-35"
                       aria-label="Complete set and advance"
                     >
@@ -1315,7 +1346,22 @@ function V2Coach() {
                   <span className="text-white/50">Voice · {FLEX_VOICE_NAME}</span>
                   <button type="button" onClick={() => void toggleVoice()} className="min-h-9 rounded-lg border border-white/15 px-2 text-white/80" aria-label={voiceOn ? "Mute coach" : "Unmute coach"}>{voiceOn ? <Volume2 className="size-4"/> : <VolumeX className="size-4"/>}</button>
                 </div>
-                {!presetAllowed() && <button type="button" onClick={() => { if (focusMode) void toggleFocus(); setShowGoal(true); window.scrollTo({top:0,behavior:"smooth"}); }} className="mt-2 min-h-10 rounded-lg border border-amber-300/40 px-3 text-xs text-amber-100">Review movement permissions</button>}
+                {canWatchDemo && <button type="button" data-testid="watch-demo" aria-pressed={watchingDemo}
+                  onClick={() => setWatchDemoKey(watchingDemo ? null : demoKey)}
+                  className="mt-2 min-h-11 w-full rounded-lg border border-cyan-300/30 px-3 text-sm font-bold text-cyan-100">
+                  {watchingDemo ? "Pause demonstration" : "Watch demonstration"}
+                </button>}
+                {watchingDemo && <p data-testid="watch-only-status" role="status" className="mt-1 text-xs text-cyan-100">Watch only · workout timer and logging are off. Do not perform a restricted movement.</p>}
+                {!presetAllowed() && !session.running && <div className="mt-2 space-y-2" data-testid="workout-permission-actions">
+                  <p className="text-xs text-amber-100">{safetyHold ? "Workout held for safety." : "This workout is not permitted by your saved movement settings."}</p>
+                  {permittedCandidate && <div className="rounded-lg border border-cyan-300/25 p-2">
+                    <p className="text-xs text-white/75">Saved individual permissions: {permittedCandidate.exercises.map(e=>e.name).join(" · ")}.</p>
+                    <button type="button" data-testid="load-permitted-session" onClick={loadPermittedForReview}
+                      className="mt-2 min-h-11 w-full rounded-lg bg-cyan-300 px-3 text-xs font-bold text-black">Load permitted workout for review</button>
+                    <p className="mt-1 text-[11px] text-white/60">Review the exact setup and limits. Loading does not start.</p>
+                  </div>}
+                  <button type="button" onClick={() => { if (focusMode) void toggleFocus(); setShowGoal(true); window.scrollTo({top:0,behavior:"smooth"}); }} className="min-h-10 rounded-lg border border-amber-300/40 px-3 text-xs text-amber-100">Review movement permissions</button>
+                </div>}
                 {!safetyHold && (!liveCue || (session.running && !recordedSpeechPlaying && session.elapsedSeconds % 25 < 6)) && <p className="mt-1 text-xs text-white/60" data-testid="mirror-motivation">{mirrorMotivation(session.phase, session.running, session.elapsedSeconds, safetyHold)}</p>}
                 {!advanced && voiceError && <p role="alert" className="mt-1 text-xs text-amber-200">{voiceError}</p>}
                 {historyError && <p role="alert" className="mt-2 text-xs text-amber-200">{historyError}</p>}

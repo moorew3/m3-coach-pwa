@@ -57,6 +57,12 @@ jobs:
           test -x "$FLEX_QA_BROWSER"
           node scripts/test-low-impact-browser-live.mjs --history
 
+      - name: Blocked Start and watch-only playback recovery
+        run: |
+          export FLEX_QA_BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$FLEX_QA_BROWSER"
+          node scripts/test-low-impact-browser-live.mjs --playback
+
       - name: Boxing camera feedback regression
         run: node scripts/test-boxing-form.mjs
 
