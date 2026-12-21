@@ -1099,7 +1099,7 @@ function V2Coach() {
   const stagePreloadUrl = circuit ? (reviewBand && nextCircuitExercise?.motionKey === "bandPullApart" ? reviewBandPath : nextCircuitExercise ? approvedCoachMedia(nextCircuitExercise)?.url : undefined) : isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
-  const videoPlaying = session.running && (!circuit || voiceOn) && (motionPhase ||
+  const guidedVideoPlaying = session.running && (!circuit || voiceOn) && (motionPhase ||
     (session.phase === "rest" && isFighterMovement && Boolean(guardClip)));
   // Full 6s technique demonstrations play seven complete guard-to-guard
   // cycles within the 40s bell. The full-length combo is nearly 1:1.
@@ -1116,10 +1116,11 @@ function V2Coach() {
   const canWatchDemo = hydrated && stageShowsVideo && !session.running && !safetyHold &&
     !safetyHoldRef.current && !usesReviewBand && session.phase === "ready";
   const watchingDemo = canWatchDemo && watchDemoKey === demoKey;
+  const videoPlaying = guidedVideoPlaying || watchingDemo;
   const flexPresence = resolveFlexPresence({
     thinking: flexThinking,
     speaking: liveSpeechPlaying || recordedSpeechPlaying || liveProviderSpeaking,
-    demonstrating: Boolean(stageMedia && (videoPlaying || watchingDemo)),
+    demonstrating: Boolean(stageMedia && videoPlaying),
     listening: voiceControl.listening,
   });
 
@@ -1271,7 +1272,7 @@ function V2Coach() {
               <CoachMotion
                 key={circuit ? motionCycle : stageMedia.url}
                 url={seekableExerciseVideoUrl(stageMedia.url)}
-                playing={videoPlaying || watchingDemo}
+                playing={videoPlaying}
                 rate={videoRate}
                 stableFraming={stableCoachFraming}
                 cycleKey={circuit ? motionCycle : `${session.workout.id}:${session.exerciseIndex}:${session.setIndex}:${session.phase === "rest" ? "rest" : "work"}`}

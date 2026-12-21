@@ -230,6 +230,13 @@ try {
     await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
     await call("Page.navigate",{url:origin+"/v2"});
     const state=()=>ev(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})||'{}')`);
+    await wait("!!document.querySelector('[aria-label=\"Choose workout\"]') && !!document.querySelector('[data-testid=load-permitted-session]')");
+    // Always reproduce the Monday treadmill ready screen even when CI runs
+    // on a different day. This does not depend on the owner's local clock.
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Training options').click();true");
+    await ev(`(()=>{const s=document.querySelector('[aria-label="Choose workout"]');s.value='weekly-mon:part-1';if(!s.value)throw Error('Monday fixture missing');s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})).workoutId==='weekly-mon:part-1'`);
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Hide training options').click();true");
     await wait("!!document.querySelector('[data-testid=watch-demo]') && !!document.querySelector('[data-testid=load-permitted-session]')");
     const before=await state();
     const savedPermissions=await ev(`localStorage.getItem(${JSON.stringify(goalKey)})`);
