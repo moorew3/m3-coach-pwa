@@ -724,23 +724,11 @@ export const MARCUS_TRAINER_RECORDINGS: Record<string, TrainerRecording> = {
     ]
   },
   "stepAltCurl": {
-    "url": "/media/marcus-trainer/stepAltCurl.mp3",
-    "name": [
-      0,
-      3.324255319148936
-    ],
-    "setup": [
-      0,
-      8.13595744680851
-    ],
-    "movement": [
-      8.13595744680851,
-      14.374255319148936
-    ],
-    "breathing": [
-      14.374255319148936,
-      19.826938775510204
-    ]
+    "url": "/media/marcus-trainer/stepAltCurl-balanced-v1.mp3",
+    "name": [0, 2.304],
+    "setup": [0, 5.589],
+    "movement": [5.589, 18.855],
+    "breathing": [18.855, 23.89548752834467]
   },
   "stepShoulderPress": {
     "url": "/media/marcus-trainer/stepShoulderPress.mp3",

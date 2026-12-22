@@ -43,7 +43,41 @@ export const MOVEMENT_CYCLE_HOLDS: Readonly<Record<string, { asset: string; sha:
   },
 };
 
-export function movementCycleHold(motionKey?: string) {
+export function originalMovementCycleHold(motionKey?: string) {
   return motionKey && Object.prototype.hasOwnProperty.call(MOVEMENT_CYCLE_HOLDS, motionKey)
     ? MOVEMENT_CYCLE_HOLDS[motionKey] : undefined;
+}
+
+// Releasing a reviewed replacement never clears the quarantine of the original
+// bytes, coach identity, rig, or unreviewed candidates for this motion key.
+export const BALANCED_MOVEMENT_REPLACEMENTS: Readonly<Record<string, {
+  url: string; sha: string; sha256: string; durationSeconds: number; pairs: number; note: string;
+}>> = {
+  stepAltCurl: {
+    url: "/media/recovered/stepAltCurl-balanced-v1.mp4",
+    sha: "c2af91735ab10170a615d3a764c4ed2e1dfed1b1",
+    sha256: "972e5c95890476ca73e4199b4dd287dc4c5d03dc2dbd362d07978c7139899111",
+    durationSeconds: 14.375,
+    pairs: 1,
+    note: "Reviewed generated independent athlete: right lead and curl, both feet reset, left lead and curl, both feet reset. Silent studio demonstration; not Flex's identity or a filmed human recording.",
+  },
+};
+
+export function balancedMovementReplacement(motionKey?: string) {
+  return motionKey && Object.prototype.hasOwnProperty.call(BALANCED_MOVEMENT_REPLACEMENTS, motionKey)
+    ? BALANCED_MOVEMENT_REPLACEMENTS[motionKey] : undefined;
+}
+
+export function movementCycleHold(motionKey?: string) {
+  return balancedMovementReplacement(motionKey) ? undefined : originalMovementCycleHold(motionKey);
+}
+
+// Match a timed interval to a whole number of complete paired demo cycles.
+// This plans media cadence only; neither a timer nor video verifies actual reps.
+export function balancedMovementRate(motionKey?: string, seconds?: number) {
+  const replacement = balancedMovementReplacement(motionKey);
+  if (!replacement || !seconds || !Number.isFinite(seconds) || seconds <= 0) return undefined;
+  const loops = Math.max(1, Math.round(seconds / replacement.durationSeconds));
+  const rate = loops * replacement.durationSeconds / seconds;
+  return rate >= 0.5 && rate <= 2 ? rate : undefined;
 }
