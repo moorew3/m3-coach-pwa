@@ -3,6 +3,10 @@ type Clip = { url: string; group: string; segment?: readonly [number, number]; w
 let context: AudioContext | null = null;
 let lastSpeechEnd = 0;
 let current: { clip: Clip; source: AudioBufferSourceNode | null } | null = null;
+// Explicit device-audio replay uses the very same approved recording, but
+// bypasses Web Audio decoding/routing for browsers with silent output.
+type NativeClip = { element: HTMLAudioElement; group: string; playing: boolean; watchdog: ReturnType<typeof setTimeout>; resolve: (started: boolean)=>void };
+let native: NativeClip | null = null;
 const queue: Clip[] = [];
 const downloads = new Map<string, Promise<ArrayBuffer>>();
 const speechListeners = new Set<() => void>();
@@ -18,7 +22,7 @@ export function subscribeRecordedCoachSpeech(listener: () => void) {
 
 /** True only while a decoded recorded Flex/Marcus clip is actually playing. */
 export function recordedCoachSpeaking(): boolean {
-  return Boolean(current?.source);
+  return Boolean(current?.source || native?.playing);
 }
 
 function download(url: string) {
@@ -51,7 +55,7 @@ export function unlockRecordedCoachAudio(): boolean {
 }
 
 async function pump() {
-  if (current || !queue.length || !context) return;
+  if (current || native || !queue.length || !context) return;
   const clip = queue.shift()!;
   const playback = { clip, source: null as AudioBufferSourceNode | null };
   current = playback;
@@ -100,10 +104,56 @@ export function playRecordedCoachAudio(url: string, group: string, segment?: rea
   });
 }
 
+function finishNative(clip: NativeClip, success: boolean) {
+  if (native !== clip) return;
+  native = null;
+  clearTimeout(clip.watchdog);
+  clip.element.onplaying = clip.element.onwaiting = clip.element.onended = clip.element.onerror = clip.element.onpause = null;
+  if (clip.playing) lastSpeechEnd = Date.now();
+  clip.element.pause();
+  clip.element.removeAttribute("src");
+  clip.element.load();
+  clip.resolve(success);
+  emitSpeechState();
+  void pump();
+}
+
+/** Full approved recording, invoked synchronously by a real replay tap.
+ * No alternate voice, no synthesized speech, and no automatic fallback. */
+export function playNativeRecordedCoachAudio(url: string, group: string): Promise<boolean> {
+  if (typeof window === "undefined" || current || native || queue.length) return Promise.resolve(false);
+  return new Promise(resolve => {
+    let owned: NativeClip | null = null;
+    try {
+      const element = new Audio(url);
+      element.volume = 1;
+      element.muted = false;
+      const clip: NativeClip = {element,group,playing:false,resolve,watchdog:setTimeout(() => { if (owned) finishNative(owned,false); },15000)};
+      owned = clip;
+      native = clip;
+      element.onplaying = () => {
+        if (native !== clip) return;
+        clearTimeout(clip.watchdog);
+        clip.playing = true;
+        emitSpeechState();
+        resolve(true);
+      };
+      element.onwaiting = () => { if (native === clip) { clip.playing = false; emitSpeechState(); clearTimeout(clip.watchdog); clip.watchdog = setTimeout(() => finishNative(clip,false),15000); } };
+      element.onended = () => finishNative(clip,true);
+      element.onerror = () => finishNative(clip,false);
+      element.onpause = () => finishNative(clip,false);
+      // Native HTMLMediaElement.play is called inside the actual tap, not
+      // after a fetch or a delayed callback, so device media output can unlock.
+      void element.play().catch(() => finishNative(clip,false));
+    } catch { if (owned) finishNative(owned,false); else resolve(false); }
+  });
+}
+
 export function stopRecordedCoachAudio(group: string) {
   for (let i = queue.length - 1; i >= 0; i--) {
     if (queue[i].group === group) queue.splice(i, 1)[0].resolve(true);
   }
+  if (native?.group === group) finishNative(native,true);
   if (current?.clip.group === group) {
     const previous = current;
     current = null;
@@ -121,12 +171,12 @@ export function stopRecordedCoachAudio(group: string) {
 
 /** Includes a pending clip load so reminders cannot interrupt its instruction. */
 export function recordedCoachAudioBusy(): boolean {
-  return current !== null;
+  return current !== null || native !== null;
 }
 
 /** Guard speech recognition against the coach and delayed final transcripts. */
 export function recordedCoachSpeechActive(): boolean {
-  return Boolean(current?.source) || Date.now() - lastSpeechEnd < 800;
+  return recordedCoachSpeaking() || Date.now() - lastSpeechEnd < 800;
 }
 
 /** Mix user-selected music into the same device output as approved coaching. */
