@@ -131,6 +131,11 @@ try {
     sessionStorage.setItem('m3-v2-entrance-seen','1');
     if (!${playbackQA}) localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
   } catch {}` });
+  if (mirrorQA || playbackQA) {
+    // Observe real native media playback without replacing it, synthesizing a
+    // voice, or granting any additional autoplay or microphone permission.
+    await call("Page.addScriptToEvaluateOnNewDocument",{source:`window.__nativeVoiceElements=[];const nativePlay=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(...args){if(this instanceof HTMLAudioElement && this.src.includes('/media/marcus-trainer/'))window.__nativeVoiceElements.push(this);return nativePlay.apply(this,args)};`});
+  }
   if (mirrorQA) {
     await call("Page.addScriptToEvaluateOnNewDocument",{source:`window.__musicGainTargets=[]; window.__motivationStarts=[]; const sourceStart=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...args){sourceStart.apply(this,args);if(this.buffer && this.buffer.duration>37 && this.buffer.duration<39 && args.length===3)window.__motivationStarts.push(args.slice(1));}; const setTarget=AudioParam.prototype.setTargetAtTime; AudioParam.prototype.setTargetAtTime=function(value,...rest){window.__musicGainTargets.push(value);return setTarget.call(this,value,...rest)};`});
     await call("Page.navigate",{url:origin+"/v2"});
@@ -219,6 +224,16 @@ try {
     const stoppedCount=await ev("window.__motivationStarts.length");
     await sleep(1500);
     assert.equal(await ev("window.__motivationStarts.length"),stoppedCount);
+    const directPoint=await ev(`(()=>{const b=document.querySelector('[data-testid=direct-stage-voice]');b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    for(const type of ["mousePressed","mouseReleased"])await call("Input.dispatchMouseEvent",{type,...directPoint,button:"left",clickCount:1});
+    await wait("window.__nativeVoiceElements.some(a=>a.src.endsWith('/hammerCurl.mp3')&&!a.paused&&a.currentTime>0.1&&a.volume===1&&!a.muted)",30000);
+    await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='true'");
+    const nativeMusic=await ev("document.querySelector('[data-testid=flex-music-track]').currentTime");
+    await sleep(700);
+    assert.ok(await ev("document.querySelector('[data-testid=flex-music-track]').currentTime>"+(nativeMusic+.25)));
+    await ev("document.querySelector('[aria-label=\"Mute coach\"]').click();true");
+    await wait("window.__nativeVoiceElements.every(a=>a.paused) && document.querySelector('[data-testid=flex-music]').dataset.ducked==='false'");
+    console.log("PASS native approved replay: real media element advances with music ducking and stops on mute.");
     console.log("PASS Marcus motivation: all twelve segments decoded/played; music advanced, opt-in reminder automatically started, pause cancelled voice.");
     console.log("PASS mirror: same moving demonstration in all modes, three screen sizes, local music advances under Marcus with nonzero duck and restored gain.");
   } else if (playbackQA) {
@@ -251,6 +266,8 @@ try {
     };
     await clickActual("[data-testid=watch-demo]");
     await wait("!!document.querySelector('[data-testid=watch-only-status]') && !!document.querySelector('[data-testid=coach-motion] video') && !document.querySelector('[data-testid=coach-motion] video').paused",30000);
+    await wait("window.__nativeVoiceElements.some(a=>a.src.endsWith('/easyWalk.mp3')&&!a.paused&&a.currentTime>0.1&&!a.muted&&a.volume===1)",30000);
+    await wait("document.querySelector('[data-flex-presence]').dataset.flexPresence==='speaking'");
     const playingNow=await ev("document.querySelector('[data-testid=coach-motion] video').currentTime");
     await wait(`Math.abs(document.querySelector('[data-testid=coach-motion] video').currentTime-${playingNow})>0.15`,10000);
     await sleep(1200);
@@ -258,7 +275,7 @@ try {
     assert.deepEqual((await state()).session.completedSetIds,[]);
     assert.equal(await ev(`localStorage.getItem(${JSON.stringify(historyKey)})`),null);
     await clickActual("[data-testid=watch-demo]");
-    await wait("document.querySelector('[data-testid=coach-motion] video').paused");
+    await wait("document.querySelector('[data-testid=coach-motion] video').paused && window.__nativeVoiceElements.every(a=>a.paused)");
     await clickActual("[data-testid=load-permitted-session]");
     await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})).workoutId==='goal-v1:1:chest-press:lat-pulldown'`);
     const reviewed=await state();
@@ -271,7 +288,11 @@ try {
     assert.ok(await ev("document.documentElement.scrollWidth<=window.innerWidth+1"));
     // The explicit Start (not the load) starts actual playback. All results
     // are synthetic and isolated; no real workout has been performed.
+    await clickActual("[data-testid=direct-stage-voice]");
+    await wait("window.__nativeVoiceElements.some(a=>a.src.endsWith('/chestPress.mp3')&&!a.paused&&a.currentTime>0.1)",30000);
+    assert.equal((await state()).session.elapsedSeconds,0);
     await clickActual('[aria-label="Start workout"]');
+    await wait("window.__nativeVoiceElements.every(a=>a.paused)");
     await wait("!!document.querySelector('[aria-label=\"Pause workout\"]') && document.querySelector('[data-testid=coach-motion] video') && !document.querySelector('[data-testid=coach-motion] video').paused",30000);
     await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})).session.elapsedSeconds>0`);
     await clickActual('[aria-label="Pause workout"]');
@@ -287,6 +308,7 @@ try {
     await wait("document.querySelector('[data-testid=flex-live-cue]')?.textContent.includes('Workout held after a symptom report')");
     assert.equal(await ev("!!document.querySelector('[data-testid=load-permitted-session]')"),false);
     assert.equal(await ev("!!document.querySelector('[data-testid=watch-demo]')"),false);
+    assert.equal(await ev("!!document.querySelector('[data-testid=direct-stage-voice]')"),false);
     assert.equal(await ev("document.querySelector('[aria-label=\"Complete set and advance\"]').disabled"),true);
     assert.equal(await ev(`localStorage.getItem(${JSON.stringify(holdKey)})`),"1");
     console.log("PASS blocked Start recovery: actual watch-only video progression, no workout timer/log, direct permitted session review with no goal changes, explicit Start playback, paused completion and symptom hold guards.");
