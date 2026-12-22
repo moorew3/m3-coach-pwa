@@ -70,17 +70,17 @@ const COACHING: Record<string, CoachingTriple> = {
   ],
   stepAltCurl: [
     "Stand tall with room to step and keep the dumbbells controlled by your sides.",
-    "Take a smooth step while curling the opposite or alternating arm, then reset before the next rep.",
+    "Step up, curl the right dumbbell, lower it and step fully down; step back up, curl the left dumbbell, lower it and step fully down. Repeat complete right/left pairs.",
     "Breathe continuously, stay upright, and keep the curl strict instead of swinging.",
   ],
   stepShoulderPress: [
     "Stand tall with the dumbbells at shoulder height and your core braced.",
-    "Step under control and press overhead only when you are balanced.",
+    "Step up and press both dumbbells only when balanced; lower them and step down completely, then repeat with the other lead leg.",
     "Exhale on the press, inhale as you reset, and avoid arching your lower back.",
   ],
   reverseStepRow: [
     "Set the weights or cable with your torso tall and enough room to step back safely.",
-    "Step back under control, brace, then row by pulling your elbows behind you before returning.",
+    "Step back under control, brace and row, then reset fully. Repeat on the other side with equal controlled work.",
     "Exhale on the row, keep your spine long, and do not yank the weight with momentum.",
   ],
   lightPunches: [
@@ -175,7 +175,7 @@ const COACHING: Record<string, CoachingTriple> = {
   ],
   bulgarianSplitSquat: [
     "Set your rear foot securely and place the front foot far enough forward to stay balanced.",
-    "Lower straight down under control, then drive through the front foot to stand without bouncing.",
+    "Lower under control and return without bouncing. Complete the prescribed repetitions on one leg, then switch legs for the same repetitions.",
     "Inhale on the descent, exhale on the rise, and keep the front knee tracking over the toes.",
   ],
   hamstringCurl: [
@@ -225,7 +225,7 @@ const COACHING: Record<string, CoachingTriple> = {
   ],
   cablePunch: [
     "Set a staggered stance with the cable behind the punching arm and your core braced.",
-    "Punch forward by rotating through the torso while keeping the shoulder controlled, then return slowly.",
+    "Punch forward and return slowly with the cable controlled; change the cable setup for the other side and match the prescribed work.",
     "Exhale on the punch, resist the cable on the way back, and keep your feet planted and balanced.",
   ],
   frontKick: [
