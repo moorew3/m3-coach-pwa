@@ -7,6 +7,7 @@ import { COACH_REFERENCE } from "@/data/coach-identity";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { approvedCoachMedia } from "@/v2/approved-coach-media";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
+import { movementCycleHold } from "@/data/movement-cycle-review";
 import { MARCUS_TRAINER_RECORDINGS } from "@/v2/marcus-trainer-recordings";
 import { ORIGINAL_WEEK_WORKOUTS } from "@/v2/original-week-workouts";
 import { V2_WORKOUTS } from "@/v2/catalog";
@@ -128,7 +129,8 @@ function AwaitingLibrary({back}: {back:()=>void}) {
       <p role="status" className="mt-3 text-sm text-white/65">{matches.length} matching · {AWAITING.length} awaiting verified video</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {matches.map(exercise=><details key={[exercise.motionKey,exercise.name,...(exercise.equipment??[])].join(":")} className="rounded-2xl border border-white/10 bg-[#111820] p-4">
-          <summary className="cursor-pointer font-bold">{exercise.name}<span className="mt-1 block text-xs font-normal text-white/65">{exercise.equipment?.join(", ") || "No equipment specified"} · Video pending</span></summary>
+          <summary className="cursor-pointer font-bold">{exercise.name}<span className="mt-1 block text-xs font-normal text-white/65">{exercise.equipment?.join(", ") || "No equipment specified"} · {movementCycleHold(exercise.motionKey) ? "Needs correction" : "Video pending"}</span></summary>
+          {movementCycleHold(exercise.motionKey) && <p className="mt-3 text-sm text-amber-200">{movementCycleHold(exercise.motionKey)?.reason} {movementCycleHold(exercise.motionKey)?.sequence}</p>}
           <ul className="mt-3 space-y-2 text-sm text-white/80">{exercise.cues.map((cue,index)=><li key={index}>• {cue}</li>)}</ul>
         </details>)}
         {!matches.length && <p className="text-sm text-white/70">No matching exercises awaiting video.</p>}

@@ -243,6 +243,17 @@ try {
     const permissions={clearance:"restricted",priorities:[],approvedMovements:["chest-press","lat-pulldown"]};
     await call("Page.addScriptToEvaluateOnNewDocument",{source:`if(!localStorage.getItem(${JSON.stringify(goalKey)}))localStorage.setItem(${JSON.stringify(goalKey)},${JSON.stringify(JSON.stringify(permissions))});`});
     await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    // Check the actual responsive library, not only selector unit assertions.
+    await call("Page.navigate",{url:origin+"/demo-library"});
+    await wait("!!document.querySelector('[data-testid=reviewed-demo-panel]')");
+    for(const name of ["Step + Alternating Curl","Reverse Step + Row","Bulgarian Split Squat","Step + Shoulder Press","Cable Punch"]){
+      assert.equal(await ev(`[...document.querySelectorAll('button[aria-pressed]')].some(b=>b.querySelector('span')?.textContent===${JSON.stringify(name)})`),false,name+" must not be released");
+    }
+    await ev("[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('Video pending (')).click();true");
+    await wait("[...document.querySelectorAll('summary')].some(s=>s.textContent.includes('Step + Alternating Curl')&&s.textContent.includes('Needs correction'))");
+    await ev("[...document.querySelectorAll('summary')].find(s=>s.textContent.includes('Step + Alternating Curl')).click();true");
+    assert.equal(await ev("[...document.querySelectorAll('details[open]')].some(d=>d.innerText.includes('curl right')&&d.innerText.includes('curl left'))"),true);
+    console.log("PASS balanced movement QA: five held clips absent from reviewed library; complete right/left step-curl sequence visible.");
     await call("Page.navigate",{url:origin+"/v2"});
     const state=()=>ev(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})||'{}')`);
     await wait("!!document.querySelector('[aria-label=\"Choose workout\"]') && !!document.querySelector('[data-testid=load-permitted-session]')");

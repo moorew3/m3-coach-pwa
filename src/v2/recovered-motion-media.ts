@@ -14,6 +14,7 @@
  *   3. approved static exercise guide
  *   4. honest no-media state
  */
+import { movementCycleHold } from "@/data/movement-cycle-review";
 import type { V2Exercise } from "@/v2/types";
 
 export type RecoveredMotion = {
@@ -111,6 +112,6 @@ const RECOVERED: Readonly<Record<string, RecoveredMotion>> = {
 };
 
 export function recoveredMotionFor(exercise?: V2Exercise): RecoveredMotion | undefined {
-  if (!exercise) return undefined;
+  if (!exercise || movementCycleHold(exercise.motionKey) || movementCycleHold(exercise.id)) return undefined;
   return RECOVERED[exercise.motionKey] ?? RECOVERED[exercise.id];
 }

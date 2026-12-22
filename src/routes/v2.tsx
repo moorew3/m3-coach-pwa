@@ -30,6 +30,7 @@ import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-w
 import { compactSessions, rotatingSession, trainingWeek } from "@/v2/compact-sessions";
 import { approvedCoachMedia, nextApprovedCoachMedia } from "@/v2/approved-coach-media";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
+import { movementCycleHold } from "@/data/movement-cycle-review";
 import { sessionDemoPreview } from "@/v2/session-demo-preview";
 import { MARCUS_MOTIVATION, MOTIVATION_URL, motivationAt, completedMotivation } from "@/v2/marcus-motivation";
 import { playMarcusCue, preloadMarcusAudio, stopMarcusCue } from "@/v2/marcus-cue-audio";
@@ -457,7 +458,8 @@ function V2Coach() {
   const exercise = sessionExercise(session);
   const media = approvedCoachMedia(exercise);
   const recoveredMedia = recoveredMotionFor(exercise);
-  const candidatePreview = sessionDemoPreview(exercise);
+  const cycleHold = movementCycleHold(exercise?.motionKey);
+  const candidatePreview = cycleHold ? undefined : sessionDemoPreview(exercise);
   const previewOpen = !!candidatePreview && previewExerciseId === exercise?.id && !session.running;
   useEffect(() => { setPreviewExerciseId(null); }, [session.workout.id, session.exerciseIndex, session.running]);
   const preload = nextApprovedCoachMedia(session.workout.exercises, session.exerciseIndex);
@@ -1313,9 +1315,9 @@ function V2Coach() {
                 aria-label={`Approved motion pending for ${exercise?.name ?? "movement"}`}
               >
                 <div className="max-w-sm rounded-2xl border border-white/15 bg-black/45 p-4 text-center">
-                  <p className="text-sm font-black text-cyan-200">Demonstration awaiting review</p>
-                  <p className="mt-2 text-xs text-white/70">Flex can explain the prescribed exercise, but a verified matching video is not available. Do not copy an unrelated movement.</p>
-                  {exercise?.cues[0] && <p className="mt-3 text-xs text-white/90">{exercise.cues[0]}</p>}
+                  <p className="text-sm font-black text-cyan-200">{cycleHold ? "Demonstration needs correction" : "Demonstration awaiting review"}</p>
+                  <p className="mt-2 text-xs text-white/70">{cycleHold ? cycleHold.reason : "Flex can explain the prescribed exercise, but a verified matching video is not available. Do not copy an unrelated movement."}</p>
+                  {cycleHold ? <><p className="mt-3 text-xs text-white/90">{cycleHold.sequence}</p><p className="mt-2 text-xs text-amber-200">Skip if you need a verified demonstration. Follow only medically cleared movements.</p></> : exercise?.cues[0] && <p className="mt-3 text-xs text-white/90">{exercise.cues[0]}</p>}
                 </div>
               </div>
             )}
@@ -1721,7 +1723,7 @@ function V2Coach() {
                       ) : recovered ? (
                         <span className="shrink-0 rounded-full bg-amber-300/10 px-2 py-1 text-[9px] font-black text-amber-200">Independent demo</span>
                       ) : (
-                        <span className="shrink-0 rounded-full border border-white/10 px-2 py-1 text-[9px] font-black text-white/45">Motion pending</span>
+                        <span className="shrink-0 rounded-full border border-white/10 px-2 py-1 text-[9px] font-black text-white/45">{movementCycleHold(item.motionKey) ? "Needs correction" : "Motion pending"}</span>
                       )}
                     </button>
                   );

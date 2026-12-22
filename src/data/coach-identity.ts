@@ -1,3 +1,4 @@
+import { movementCycleHold } from "./movement-cycle-review";
 /**
  * COACH IDENTITY — the single visual trainer for the whole app.
  * ------------------------------------------------------------------
@@ -191,7 +192,7 @@ export function isIdentityQuarantined(id?: string): boolean {
 }
 
 const resolve = (id: string) => {
-  if (isIdentityQuarantined(id)) return "";
+  if (isIdentityQuarantined(id) || movementCycleHold(id) || movementCycleHold(COACH_ALIASES[id])) return "";
   const key = COACH_MOTION[id] ? id : (COACH_ALIASES[id] ?? "");
   return key && CANONICAL_IDENTITY_MOTION.has(key) ? key : "";
 };
