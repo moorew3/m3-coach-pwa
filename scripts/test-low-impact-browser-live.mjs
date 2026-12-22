@@ -256,6 +256,10 @@ try {
     await wait("document.querySelector('[data-testid=reviewed-demo-video]').currentTime>1");
     assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-video]').duration"),14.375);
     await ev("document.querySelector('[data-testid=reviewed-demo-video]').pause();true");
+    await wait("document.querySelector('[data-testid=reviewed-demo-panel] audio')?.src.includes('stepAltCurl-balanced-v1.mp3')");
+    await ev("document.querySelector('[data-testid=reviewed-demo-panel] audio').play().catch(()=>{});true");
+    await wait("document.querySelector('[data-testid=reviewed-demo-panel] audio').currentTime>0.5");
+    await ev("document.querySelector('[data-testid=reviewed-demo-panel] audio').pause();true");
     assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('Reviewed independent athlete')"),true);
     assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('curl the right dumbbell')&&document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('curl the left dumbbell')"),true);
     await ev("[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('Video pending (')).click();true");

@@ -76,3 +76,12 @@ assert.equal(createHash("sha256").update(exact).digest("hex"),reviewed.sha256);
 assert.equal(createHash("sha1").update(`blob ${exact.length}\0`).update(exact).digest("hex"),reviewed.sha);
 assert.match(route,/media \?\? replacementMedia/);
 console.log("PASS: exact balanced replacement hash, archived original hold, independent role, three planned complete pairs in 40s, no unrelated or identity fallback.");
+
+const {MARCUS_TRAINER_RECORDINGS:recordings}=await import(dataUrl(await readFile("src/v2/marcus-trainer-recordings.ts","utf8")));
+const updatedVoice=recordings.stepAltCurl;
+assert.equal(updatedVoice.url,"/media/marcus-trainer/stepAltCurl-balanced-v1.mp3");
+assert.equal(updatedVoice.setup[1],updatedVoice.movement[0]);
+assert.equal(updatedVoice.movement[1],updatedVoice.breathing[0]);
+const exactVoice=await readFile("public"+updatedVoice.url);
+assert.equal(createHash("sha256").update(exactVoice).digest("hex"),"e03d738ac46832889d74183931f4025bc04b49c832f20945846c53df93f94849");
+console.log("PASS: corrected exact Marcus recording and contiguous instruction segments.");
