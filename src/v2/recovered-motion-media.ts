@@ -14,7 +14,7 @@
  *   3. approved static exercise guide
  *   4. honest no-media state
  */
-import { movementCycleHold } from "@/data/movement-cycle-review";
+import { balancedMovementReplacement, movementCycleHold, originalMovementCycleHold } from "@/data/movement-cycle-review";
 import type { V2Exercise } from "@/v2/types";
 
 export type RecoveredMotion = {
@@ -74,11 +74,6 @@ const RECOVERED: Readonly<Record<string, RecoveredMotion>> = {
     label: "Motion demo",
     note: "Recovered squat-to-curl motion; identity remains reference-only.",
   },
-  stepAltCurl: {
-    url: "/media/recovered/stepAltCurl.mp4",
-    label: "Motion demo",
-    note: "Recovered step plus alternating-curl motion; identity remains reference-only.",
-  },
   stepShoulderPress: {
     url: "/media/recovered/stepShoulderPress.mp4",
     label: "Motion demo",
@@ -113,5 +108,10 @@ const RECOVERED: Readonly<Record<string, RecoveredMotion>> = {
 
 export function recoveredMotionFor(exercise?: V2Exercise): RecoveredMotion | undefined {
   if (!exercise || movementCycleHold(exercise.motionKey) || movementCycleHold(exercise.id)) return undefined;
+  // Only an exact matching motion key may select a reviewed replacement; an
+  // unrelated motion or ID must not revive the archived original clip.
+  const replacement = balancedMovementReplacement(exercise.motionKey);
+  if (replacement) return { url: replacement.url, label: "Motion demo", note: replacement.note };
+  if (originalMovementCycleHold(exercise.motionKey) || originalMovementCycleHold(exercise.id)) return undefined;
   return RECOVERED[exercise.motionKey] ?? RECOVERED[exercise.id];
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {stripTypeScriptTypes} from "node:module";
 const source=await readFile("src/v2/exercise-demo-role.ts","utf8");
@@ -27,13 +28,13 @@ console.log("PASS: independent athlete roles, review-only distinction, fixed Fle
 // Import the same runtime selectors with their real dependencies in Node.
 const dataUrl=source=>"data:text/javascript;base64,"+Buffer.from(stripTypeScriptTypes(source)).toString("base64");
 const reviewUrl=dataUrl(await readFile("src/data/movement-cycle-review.ts","utf8"));
-const {MOVEMENT_CYCLE_HOLDS:holds,movementCycleHold:hold}=await import(reviewUrl);
+const {MOVEMENT_CYCLE_HOLDS:holds,movementCycleHold:hold,originalMovementCycleHold:originalHold,balancedMovementReplacement:replacement,balancedMovementRate:rate}=await import(reviewUrl);
 const identityUrl=dataUrl((await readFile("src/data/coach-identity.ts","utf8")).replace('"./movement-cycle-review"',JSON.stringify(reviewUrl)));
 const {coachMotionFor,coachStillFor}=await import(identityUrl);
 const {approvedCoachMedia:approved}=await import(dataUrl((await readFile("src/v2/approved-coach-media.ts","utf8")).replace('"@/data/coach-identity"',JSON.stringify(identityUrl))));
 const {recoveredMotionFor:recovered}=await import(dataUrl((await readFile("src/v2/recovered-motion-media.ts","utf8")).replace('"@/data/movement-cycle-review"',JSON.stringify(reviewUrl))));
 const {hasApprovedRealTimeCoach:rig}=await import(dataUrl((await readFile("src/v2/rig-release.ts","utf8")).replace('"@/data/movement-cycle-review"',JSON.stringify(reviewUrl))));
-for(const key of ["stepAltCurl","reverseStepRow","bulgarianSplitSquat","stepShoulderPress","cablePunch"]){
+for(const key of ["reverseStepRow","bulgarianSplitSquat","stepShoulderPress","cablePunch"]){
   assert.ok(hold(key),key);
   assert.match(holds[key].sha,/^[0-9a-f]{40}$/);
   assert.equal(coachMotionFor(key),undefined,key);
@@ -51,7 +52,27 @@ assert.equal(hold("constructor"),undefined);
 assert.ok(coachMotionFor("bandPullApart"));
 assert.match(holds.stepAltCurl.sequence,/curl right.*step down; step up, curl left.*step down/);
 assert.match(route,/cycleHold\.sequence/);
-assert.match(route,/cycleHold \? undefined : sessionDemoPreview/);
+assert.match(route,/originalMovementCycleHold\(exercise\?\.motionKey\) \? undefined : sessionDemoPreview/);
 const lib=await readFile("src/routes/demo-library.tsx","utf8");
 assert.match(lib,/movementCycleHold\(exercise\.motionKey\)\?\.sequence/);
 console.log("PASS: both media routes, raw coach media, stills, preview and rig withhold confirmed incomplete movements; matching bilateral clips are preserved.");
+
+const reviewed=replacement("stepAltCurl");
+assert.ok(originalHold("stepAltCurl"));
+assert.equal(hold("stepAltCurl"),undefined);
+assert.equal(coachMotionFor("stepAltCurl"),undefined);
+assert.equal(coachStillFor("stepAltCurl"),undefined);
+assert.equal(approved({motionKey:"stepAltCurl",id:"cardio-step-curl"}),undefined);
+assert.equal(rig("stepAltCurl"),false);
+assert.equal(recovered({motionKey:"stepAltCurl",id:"cardio-step-curl"})?.url,reviewed.url);
+assert.equal(recovered({motionKey:"unknown",id:"stepAltCurl"}),undefined);
+assert.equal(replacement("constructor"),undefined);
+assert.equal(reviewed.pairs,1);
+assert.equal(rate("stepAltCurl",40),14.375*3/40);
+assert.equal(rate("stepAltCurl",0),undefined);
+assert.equal(rate("reverseStepRow",40),undefined);
+const exact=await readFile("public"+reviewed.url);
+assert.equal(createHash("sha256").update(exact).digest("hex"),reviewed.sha256);
+assert.equal(createHash("sha1").update(`blob ${exact.length}\0`).update(exact).digest("hex"),reviewed.sha);
+assert.match(route,/media \?\? replacementMedia/);
+console.log("PASS: exact balanced replacement hash, archived original hold, independent role, three planned complete pairs in 40s, no unrelated or identity fallback.");

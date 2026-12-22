@@ -7,7 +7,7 @@ import { COACH_REFERENCE } from "@/data/coach-identity";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { approvedCoachMedia } from "@/v2/approved-coach-media";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
-import { movementCycleHold } from "@/data/movement-cycle-review";
+import { movementCycleHold, balancedMovementReplacement } from "@/data/movement-cycle-review";
 import { MARCUS_TRAINER_RECORDINGS } from "@/v2/marcus-trainer-recordings";
 import { ORIGINAL_WEEK_WORKOUTS } from "@/v2/original-week-workouts";
 import { V2_WORKOUTS } from "@/v2/catalog";
@@ -191,6 +191,7 @@ function ReviewedLibrary({openCandidates,openAwaiting}: {openCandidates:()=>void
             <div className="p-4">
               <p className="text-xs font-bold text-cyan-200">{roleLabel(current)} · Flex coaching</p>
               <h2 className="mt-1 text-xl font-black">{current.exercise.name}</h2>
+              {balancedMovementReplacement(current.exercise.motionKey)?.url === current.url && <p className="mt-1 text-xs text-white/65">AI-generated motion demonstration · complete right/left cycle</p>}
               {failed && <div role="alert" className="mt-3 text-amber-200">Video unavailable. <button className="underline" onClick={()=>{setFailed(false);setRetry(n=>n+1)}}>Retry</button></div>}
               {current.audio ? <div className="mt-4"><p className="mb-2 text-xs font-bold text-white/80">Flex's recorded coaching · Marcus</p><audio key={current.key} controls preload="none" src={current.audio} aria-label="Flex recorded coaching" className="w-full max-w-full" /></div> : <p className="mt-4 text-xs text-white/60">A matching recorded coaching clip is not available for this movement.</p>}
               <ul className="mt-4 space-y-2 text-sm text-white/75">{current.exercise.cues.map((cue,i)=><li key={i}>• {cue}</li>)}</ul>

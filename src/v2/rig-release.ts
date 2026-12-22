@@ -4,7 +4,7 @@
  * Do not change this to true simply because a file exists at the URL:
  * each movement requires its own visual/biomechanical sign-off.
  */
-import { movementCycleHold } from "@/data/movement-cycle-review";
+import { originalMovementCycleHold } from "@/data/movement-cycle-review";
 
 export const APPROVED_3D_COACH = {
   modelUrl: "/v2/coach.glb",
@@ -15,7 +15,7 @@ export const APPROVED_3D_COACH = {
 } as const;
 
 export function hasApprovedRealTimeCoach(motionKey?: string): boolean {
-  if (!motionKey || movementCycleHold(motionKey)) return false;
+  if (!motionKey || originalMovementCycleHold(motionKey)) return false;
   return (
     APPROVED_3D_COACH.identityApproved &&
     APPROVED_3D_COACH.rigAndMobileApproved &&

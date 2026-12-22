@@ -30,7 +30,7 @@ import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-w
 import { compactSessions, rotatingSession, trainingWeek } from "@/v2/compact-sessions";
 import { approvedCoachMedia, nextApprovedCoachMedia } from "@/v2/approved-coach-media";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
-import { movementCycleHold } from "@/data/movement-cycle-review";
+import { movementCycleHold, originalMovementCycleHold, balancedMovementReplacement, balancedMovementRate } from "@/data/movement-cycle-review";
 import { sessionDemoPreview } from "@/v2/session-demo-preview";
 import { MARCUS_MOTIVATION, MOTIVATION_URL, motivationAt, completedMotivation } from "@/v2/marcus-motivation";
 import { playMarcusCue, preloadMarcusAudio, stopMarcusCue } from "@/v2/marcus-cue-audio";
@@ -459,7 +459,7 @@ function V2Coach() {
   const media = approvedCoachMedia(exercise);
   const recoveredMedia = recoveredMotionFor(exercise);
   const cycleHold = movementCycleHold(exercise?.motionKey);
-  const candidatePreview = cycleHold ? undefined : sessionDemoPreview(exercise);
+  const candidatePreview = originalMovementCycleHold(exercise?.motionKey) ? undefined : sessionDemoPreview(exercise);
   const previewOpen = !!candidatePreview && previewExerciseId === exercise?.id && !session.running;
   useEffect(() => { setPreviewExerciseId(null); }, [session.workout.id, session.exerciseIndex, session.running]);
   const preload = nextApprovedCoachMedia(session.workout.exercises, session.exerciseIndex);
@@ -1090,7 +1090,8 @@ function V2Coach() {
   const reviewBand = circuit && cardioPreview && bandReview && workout.id === LOW_IMPACT_CARDIO.id;
   const reviewBandPath = "/media/qa/bandPullApart-review.mp4";
   const usesReviewBand = reviewBand && exercise?.motionKey === "bandPullApart";
-  const circuitMedia = usesReviewBand ? (media ? { ...media, url: reviewBandPath } : undefined) : media;
+  const replacementMedia = balancedMovementReplacement(exercise?.motionKey) ? recoveredMedia : undefined;
+  const circuitMedia = usesReviewBand ? (media ? { ...media, url: reviewBandPath } : undefined) : (media ?? replacementMedia);
   const selectedDemo = circuit ? circuitMedia : splitCoachDemo && preferIndependentDemo ? (recoveredMedia ?? media) : (media ?? recoveredMedia);
   const stageMedia = session.phase === "rest" && guardClip ? guardClip : selectedDemo;
   const stableCoachFraming = exercise?.motionKey === "hamstringCurl";
@@ -1098,16 +1099,17 @@ function V2Coach() {
   // Different athletes may demonstrate the movement; never relabel them as Flex.
   const stageDemoRole = exerciseDemoRole({ reviewCandidate: usesReviewBand, recovered: stageUsesRecovered });
   const nextCircuitExercise = session.phase === "warmup" ? workout.exercises[0] : session.phase === "transition" ? exercise : workout.exercises[session.exerciseIndex + 1] ?? (session.setIndex + 1 < (exercise?.sets ?? 0) ? workout.exercises[0] : workout.circuit?.cooldown);
-  const stagePreloadUrl = circuit ? (reviewBand && nextCircuitExercise?.motionKey === "bandPullApart" ? reviewBandPath : nextCircuitExercise ? approvedCoachMedia(nextCircuitExercise)?.url : undefined) : isFighterMovement
+  const stagePreloadUrl = circuit ? (reviewBand && nextCircuitExercise?.motionKey === "bandPullApart" ? reviewBandPath : nextCircuitExercise ? (approvedCoachMedia(nextCircuitExercise)?.url ?? balancedMovementReplacement(nextCircuitExercise.motionKey)?.url) : undefined) : isFighterMovement
     ? session.phase === "rest" ? media?.url : guardClip?.url
     : preload?.url;
   const guidedVideoPlaying = session.running && (!circuit || voiceOn) && (motionPhase ||
     (session.phase === "rest" && isFighterMovement && Boolean(guardClip)));
   // Full 6s technique demonstrations play seven complete guard-to-guard
   // cycles within the 40s bell. The full-length combo is nearly 1:1.
-  const videoRate = session.phase === "work" && isFighterMovement && exercise?.seconds === 40
+  const pairedRate = session.phase === "work" && replacementMedia ? balancedMovementRate(exercise?.motionKey, exercise?.seconds) : undefined;
+  const videoRate = pairedRate ?? (session.phase === "work" && isFighterMovement && exercise?.seconds === 40
     ? exercise.motionKey === "boxingCombination" ? 1.017 : 1.05
-    : 1;
+    : 1);
   // Prefer existing audited video demonstrations over procedural motion in split mode.
   // Preserve the approved rig as an explicit alternative; every mode uses the same stage.
   const realTimeRigReady = !circuit && !splitCoachDemo && hasApprovedRealTimeCoach(exercise?.motionKey);
