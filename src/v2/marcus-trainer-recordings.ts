@@ -731,23 +731,11 @@ export const MARCUS_TRAINER_RECORDINGS: Record<string, TrainerRecording> = {
     "breathing": [18.855, 23.89548752834467]
   },
   "stepShoulderPress": {
-    "url": "/media/marcus-trainer/stepShoulderPress.mp3",
-    "name": [
-      0,
-      2.7338297872340425
-    ],
-    "setup": [
-      0,
-      6.546595744680851
-    ],
-    "movement": [
-      6.546595744680851,
-      10.54127659574468
-    ],
-    "breathing": [
-      10.54127659574468,
-      16.22204081632653
-    ]
+    "url": "/media/marcus-trainer/stepShoulderPress-balanced-v1.mp3",
+    "name": [0, 1.451],
+    "setup": [0, 4.586],
+    "movement": [4.586, 18.024],
+    "breathing": [18.024, 23.431088435374146]
   },
   "reverseStepRow": {
     "url": "/media/marcus-trainer/reverseStepRow.mp3",

@@ -34,7 +34,7 @@ const {coachMotionFor,coachStillFor}=await import(identityUrl);
 const {approvedCoachMedia:approved}=await import(dataUrl((await readFile("src/v2/approved-coach-media.ts","utf8")).replace('"@/data/coach-identity"',JSON.stringify(identityUrl))));
 const {recoveredMotionFor:recovered}=await import(dataUrl((await readFile("src/v2/recovered-motion-media.ts","utf8")).replace('"@/data/movement-cycle-review"',JSON.stringify(reviewUrl))));
 const {hasApprovedRealTimeCoach:rig}=await import(dataUrl((await readFile("src/v2/rig-release.ts","utf8")).replace('"@/data/movement-cycle-review"',JSON.stringify(reviewUrl))));
-for(const key of ["reverseStepRow","bulgarianSplitSquat","stepShoulderPress","cablePunch"]){
+for(const key of ["reverseStepRow","bulgarianSplitSquat","cablePunch"]){
   assert.ok(hold(key),key);
   assert.match(holds[key].sha,/^[0-9a-f]{40}$/);
   assert.equal(coachMotionFor(key),undefined,key);
@@ -85,3 +85,23 @@ assert.equal(updatedVoice.movement[1],updatedVoice.breathing[0]);
 const exactVoice=await readFile("public"+updatedVoice.url);
 assert.equal(createHash("sha256").update(exactVoice).digest("hex"),"e03d738ac46832889d74183931f4025bc04b49c832f20945846c53df93f94849");
 console.log("PASS: corrected exact Marcus recording and contiguous instruction segments.");
+
+const pressReviewed=replacement("stepShoulderPress");
+assert.ok(originalHold("stepShoulderPress"));
+assert.equal(hold("stepShoulderPress"),undefined);
+assert.equal(coachMotionFor("stepShoulderPress"),undefined);
+assert.equal(coachStillFor("stepShoulderPress"),undefined);
+assert.equal(approved({motionKey:"stepShoulderPress",id:"fixture"}),undefined);
+assert.equal(rig("stepShoulderPress"),false);
+assert.equal(recovered({motionKey:"stepShoulderPress",id:"fixture"})?.url,pressReviewed.url);
+assert.equal(recovered({motionKey:"unknown",id:"stepShoulderPress"}),undefined);
+assert.equal(rate("stepShoulderPress",40),14.375*3/40);
+const pressBytes=await readFile("public"+pressReviewed.url);
+assert.equal(createHash("sha256").update(pressBytes).digest("hex"),pressReviewed.sha256);
+assert.equal(createHash("sha1").update(`blob ${pressBytes.length}\0`).update(pressBytes).digest("hex"),pressReviewed.sha);
+const pressVoice=recordings.stepShoulderPress;
+assert.equal(pressVoice.url,"/media/marcus-trainer/stepShoulderPress-balanced-v1.mp3");
+assert.equal(pressVoice.setup[1],pressVoice.movement[0]);
+assert.equal(pressVoice.movement[1],pressVoice.breathing[0]);
+assert.equal(createHash("sha256").update(await readFile("public"+pressVoice.url)).digest("hex"),"5fc36815a3e3126500fc093276fe7e5e7a6bda7ff5e2d25daf42b20f51f1f579");
+console.log("PASS: exact balanced shoulder-press video and Marcus audio; original hold, independent athlete role, balanced cadence.");
