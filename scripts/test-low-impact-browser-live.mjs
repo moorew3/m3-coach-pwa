@@ -246,7 +246,7 @@ try {
     // Check the actual responsive library, not only selector unit assertions.
     await call("Page.navigate",{url:origin+"/demo-library"});
     await wait("!!document.querySelector('[data-testid=reviewed-demo-panel]')");
-    for(const name of ["Reverse Step + Row","Bulgarian Split Squat","Step + Shoulder Press","Cable Punch"]){
+    for(const name of ["Reverse Step + Row","Bulgarian Split Squat","Cable Punch"]){
       assert.equal(await ev(`[...document.querySelectorAll('button[aria-pressed]')].some(b=>b.querySelector('span')?.textContent===${JSON.stringify(name)})`),false,name+" must not be released");
     }
     await ev("[...document.querySelectorAll('button[aria-pressed]')].find(b=>b.querySelector('span')?.textContent==='Step + Alternating Curl').click();true");
@@ -262,10 +262,23 @@ try {
     await ev("document.querySelector('[data-testid=reviewed-demo-panel] audio').pause();true");
     assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('Reviewed independent athlete')"),true);
     assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('curl the right dumbbell')&&document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('curl the left dumbbell')"),true);
+    await ev("[...document.querySelectorAll('button[aria-pressed]')].find(b=>b.querySelector('span')?.textContent==='Step + Shoulder Press').click();true");
+    await wait("document.querySelector('[data-testid=reviewed-demo-video]')?.src.includes('stepShoulderPress-balanced-v1.mp4')&&document.querySelector('[data-testid=reviewed-demo-video]').readyState>=2");
+    assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-video]').muted"),true);
+    await ev("document.querySelector('[data-testid=reviewed-demo-video]').play();true");
+    await wait("document.querySelector('[data-testid=reviewed-demo-video]').currentTime>1");
+    assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-video]').duration"),14.375);
+    await ev("document.querySelector('[data-testid=reviewed-demo-video]').pause();true");
+    await wait("document.querySelector('[data-testid=reviewed-demo-panel] audio')?.src.includes('stepShoulderPress-balanced-v1.mp3')");
+    await ev("document.querySelector('[data-testid=reviewed-demo-panel] audio').play().catch(()=>{});true");
+    await wait("document.querySelector('[data-testid=reviewed-demo-panel] audio').currentTime>0.5");
+    await ev("document.querySelector('[data-testid=reviewed-demo-panel] audio').pause();true");
+    assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('Reviewed independent athlete')"),true);
+    assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('press both dumbbells')&&document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('other lead leg')"),true);
     await ev("[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('Video pending (')).click();true");
     await wait("[...document.querySelectorAll('summary')].some(s=>s.textContent.includes('Reverse Step + Row')&&s.textContent.includes('Needs correction'))");
     assert.equal(await ev("[...document.querySelectorAll('summary')].some(s=>s.textContent.includes('Step + Alternating Curl'))"),false);
-    console.log("PASS balanced movement QA: exact paired step-curl clip plays as an independent athlete, remaining four holds preserved.");
+    console.log("PASS balanced movement QA: exact paired step-curl and shoulder-press clips play as independent athletes, remaining three holds preserved.");
     await call("Page.navigate",{url:origin+"/v2"});
     const state=()=>ev(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})||'{}')`);
     await wait("!!document.querySelector('[aria-label=\"Choose workout\"]') && !!document.querySelector('[data-testid=load-permitted-session]')");

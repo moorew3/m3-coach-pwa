@@ -53,6 +53,14 @@ export function originalMovementCycleHold(motionKey?: string) {
 export const BALANCED_MOVEMENT_REPLACEMENTS: Readonly<Record<string, {
   url: string; sha: string; sha256: string; durationSeconds: number; pairs: number; note: string;
 }>> = {
+  stepShoulderPress: {
+    url: "/media/recovered/stepShoulderPress-balanced-v1.mp4",
+    sha: "31466e825f4cf1bf84247d883077af767bb92e53",
+    sha256: "d6c483c2599d479387527c4b6e3f39acf57cbd95721ca51cd759724dfc9bcef7",
+    durationSeconds: 14.375,
+    pairs: 1,
+    note: "Reviewed generated independent athlete: both weights stay at shoulders until both feet are planted, two full bilateral presses with alternating lead legs and full resets. Silent studio demonstration; not Flex identity or filmed footage.",
+  },
   stepAltCurl: {
     url: "/media/recovered/stepAltCurl-balanced-v1.mp4",
     sha: "c2af91735ab10170a615d3a764c4ed2e1dfed1b1",
