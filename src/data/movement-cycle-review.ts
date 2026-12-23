@@ -10,7 +10,7 @@
  * other clip has passed a new balance audit. Never clear a hold based on file
  * availability, camera mirroring, or the identity of the demonstrator.
  */
-export const MOVEMENT_CYCLE_HOLDS: Readonly<Record<string, { asset: string; sha: string; reason: string; sequence: string }>> = {
+export const MOVEMENT_CYCLE_HOLDS: Readonly<Record<string, { asset: string; sha: string; reason: string; sequence: string; equipment?: readonly string[] }>> = {
   stepAltCurl: {
     asset: "/media/recovered/stepAltCurl.mp4",
     sha: "3ee2fab1a140facdc02e9546ba1cacdb8fb5fe86",
@@ -22,12 +22,14 @@ export const MOVEMENT_CYCLE_HOLDS: Readonly<Record<string, { asset: string; sha:
     sha: "91cd7a8b0166d708799ecfb5181d5c1e16aba688",
     reason: "The demonstration stays in the same stance and rows on one side without a complete reverse-step reset.",
     sequence: "A complete demonstration must show the prescribed step, row and reset on both sides with equal work.",
+    equipment: ["cable machine", "single handle"],
   },
   bulgarianSplitSquat: {
     asset: "/media/recovered/bulgarianSplitSquat.mp4",
     sha: "41a2415b135f10842236b1b28c53655b717f9af5",
     reason: "Only one working leg is demonstrated; there is no change to the other leg.",
     sequence: "The full prescription is per side: demonstrate the complete set on one leg, then show the other leg for equal repetitions.",
+    equipment: ["dumbbells", "stable bench"],
   },
   stepShoulderPress: {
     asset: "/media/recovered/stepShoulderPress.mp4",
@@ -38,14 +40,31 @@ export const MOVEMENT_CYCLE_HOLDS: Readonly<Record<string, { asset: string; sha:
   cablePunch: {
     asset: "/media/recovered/cablePunch.mp4",
     sha: "99ec487a0f01fae2a15a6726487cfbb2d5672541",
-    reason: "One punch uses the cable, while the other appears unresisted; matching loaded work on both sides is not demonstrated.",
-    sequence: "Demonstrate equal controlled resisted punches on each side with the cable transferred or positioned correctly between sides.",
+    reason: "The original clip does not show both arms working against cable resistance. The mannequin-style replacement was rejected by the owner; it must not be released.",
+    sequence: "Show a realistic athlete performing equal controlled resisted punches on each side, with visible cable attachment, grip, return and correctly positioned setup for each side.",
+    equipment: ["cable machine", "single handle"],
   },
 };
 
 export function originalMovementCycleHold(motionKey?: string) {
   return motionKey && Object.prototype.hasOwnProperty.call(MOVEMENT_CYCLE_HOLDS, motionKey)
     ? MOVEMENT_CYCLE_HOLDS[motionKey] : undefined;
+}
+
+// Exact SHA-256 of rejected production masters. This is an additional gate,
+// not a substitute for visual and licensing review of new or re-encoded bytes.
+// Never promote a rejected candidate under another motion key or filename.
+export const REJECTED_MOVEMENT_MASTERS = Object.freeze({
+  "bf4a039ec321eadf7135c1013b39d066be25f81ee2e61471fb25759afa8dd13f": "Step curl: unequal arm work",
+  "19079dec4a04dc1c69b8f48af0732cd72bf6f1c274923d6ac21fe9ee825daa5c": "Step curl: same lead leg",
+  "e163f001de369476a1f40ecdee4324301aefa9f34754ecbb7da5152e67f57113": "Step curl: cropped curl/head",
+  "c0df4bb7ffd946b753fec32d5f4616c3de4498ced22da84136f109e9f814261b": "Bulgarian split squat: mannequin",
+  "01fdb339138e4005ac0e6673afb03be39f9c9aedb076eef36299711f73a8a144": "Reverse step row: mannequin and unverified transfer",
+  "c2df795dacd9eb0524ad46d59e1896ed96ccea3b0b597fc63053adb8ee1fb8d7": "Cable punch: owner-rejected mannequin and unverified transfer",
+});
+
+export function isRejectedMovementMaster(sha256: string): boolean {
+  return Object.prototype.hasOwnProperty.call(REJECTED_MOVEMENT_MASTERS, sha256.toLowerCase());
 }
 
 // Releasing a reviewed replacement never clears the quarantine of the original
@@ -72,8 +91,9 @@ export const BALANCED_MOVEMENT_REPLACEMENTS: Readonly<Record<string, {
 };
 
 export function balancedMovementReplacement(motionKey?: string) {
-  return motionKey && Object.prototype.hasOwnProperty.call(BALANCED_MOVEMENT_REPLACEMENTS, motionKey)
+  const candidate = motionKey && Object.prototype.hasOwnProperty.call(BALANCED_MOVEMENT_REPLACEMENTS, motionKey)
     ? BALANCED_MOVEMENT_REPLACEMENTS[motionKey] : undefined;
+  return candidate && !isRejectedMovementMaster(candidate.sha256) ? candidate : undefined;
 }
 
 export function movementCycleHold(motionKey?: string) {
