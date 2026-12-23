@@ -28,7 +28,7 @@ console.log("PASS: independent athlete roles, review-only distinction, fixed Fle
 // Import the same runtime selectors with their real dependencies in Node.
 const dataUrl=source=>"data:text/javascript;base64,"+Buffer.from(stripTypeScriptTypes(source)).toString("base64");
 const reviewUrl=dataUrl(await readFile("src/data/movement-cycle-review.ts","utf8"));
-const {MOVEMENT_CYCLE_HOLDS:holds,movementCycleHold:hold,originalMovementCycleHold:originalHold,balancedMovementReplacement:replacement,balancedMovementRate:rate}=await import(reviewUrl);
+const {MOVEMENT_CYCLE_HOLDS:holds,movementCycleHold:hold,originalMovementCycleHold:originalHold,balancedMovementReplacement:replacement,balancedMovementRate:rate,REJECTED_MOVEMENT_MASTERS:rejectedMasters,isRejectedMovementMaster:isRejected,BALANCED_MOVEMENT_REPLACEMENTS:registry}=await import(reviewUrl);
 const identityUrl=dataUrl((await readFile("src/data/coach-identity.ts","utf8")).replace('"./movement-cycle-review"',JSON.stringify(reviewUrl)));
 const {coachMotionFor,coachStillFor}=await import(identityUrl);
 const {approvedCoachMedia:approved}=await import(dataUrl((await readFile("src/v2/approved-coach-media.ts","utf8")).replace('"@/data/coach-identity"',JSON.stringify(identityUrl))));
@@ -105,3 +105,30 @@ assert.equal(pressVoice.setup[1],pressVoice.movement[0]);
 assert.equal(pressVoice.movement[1],pressVoice.breathing[0]);
 assert.equal(createHash("sha256").update(await readFile("public"+pressVoice.url)).digest("hex"),"5fc36815a3e3126500fc093276fe7e5e7a6bda7ff5e2d25daf42b20f51f1f579");
 console.log("PASS: exact balanced shoulder-press video and Marcus audio; original hold, independent athlete role, balanced cadence.");
+
+
+// The owner's explicit rejection survives file renames or accidental metadata
+// promotion of a known rejected master. A fresh visual review is still required
+// for any re-encoded or new file.
+assert.equal(Object.keys(rejectedMasters).length,6);
+const cableRejected="c2df795dacd9eb0524ad46d59e1896ed96ccea3b0b597fc63053adb8ee1fb8d7";
+assert.equal(isRejected(cableRejected),true);
+assert.equal(isRejected(cableRejected.toUpperCase()),true);
+assert.match(rejectedMasters[cableRejected],/owner-rejected/);
+assert.match(holds.cablePunch.reason,/rejected by the owner/);
+assert.deepEqual(holds.cablePunch.equipment,["cable machine","single handle"]);
+assert.deepEqual(holds.reverseStepRow.equipment,["cable machine","single handle"]);
+assert.deepEqual(holds.bulgarianSplitSquat.equipment,["dumbbells","stable bench"]);
+for (const rejectedHash of Object.keys(rejectedMasters)) {
+  registry.cablePunch={...reviewed,url:"/media/recovered/mislabeled-replacement.mp4",sha256:rejectedHash};
+  try {
+    assert.equal(replacement("cablePunch"),undefined);
+    assert.ok(hold("cablePunch"));
+    assert.equal(recovered({motionKey:"cablePunch",id:"fixture"}),undefined);
+  } finally { delete registry.cablePunch; }
+}
+assert.equal(isRejected(reviewed.sha256),false);
+assert.equal(isRejected(pressReviewed.sha256),false);
+assert.match(lib,/exercise.category,\.\.\.awaitingEquipment\(exercise\)/);
+assert.match(lib,/awaitingEquipment\(exercise\)\.join/);
+console.log("PASS: all six rejected exact masters blocked, owner rejection retained, correct search equipment, accepted replacements unchanged.");

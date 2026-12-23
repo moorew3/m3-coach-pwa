@@ -278,6 +278,11 @@ try {
     await ev("[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('Video pending (')).click();true");
     await wait("[...document.querySelectorAll('summary')].some(s=>s.textContent.includes('Reverse Step + Row')&&s.textContent.includes('Needs correction'))");
     assert.equal(await ev("[...document.querySelectorAll('summary')].some(s=>s.textContent.includes('Step + Alternating Curl'))"),false);
+    assert.equal(await ev("[...document.querySelectorAll('summary')].some(s=>s.textContent.includes('Cable Punch')&&s.textContent.includes('cable machine, single handle')&&s.textContent.includes('Needs correction'))"),true);
+    assert.equal(await ev("[...document.querySelectorAll('summary')].some(s=>s.textContent.includes('Bulgarian Split Squat')&&s.textContent.includes('dumbbells, stable bench'))"),true);
+    await ev("[...document.querySelectorAll('summary')].find(s=>s.textContent.includes('Cable Punch')).click();true");
+    assert.equal(await ev("[...document.querySelectorAll('details[open]')].some(d=>d.innerText.includes('rejected by the owner')&&d.innerText.includes('realistic athlete'))"),true);
+    console.log("PASS owner-rejected Cable Punch cannot play and pending equipment is explicit.");
     console.log("PASS balanced movement QA: exact paired step-curl and shoulder-press clips play as independent athletes, remaining three holds preserved.");
     await call("Page.navigate",{url:origin+"/v2"});
     const state=()=>ev(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})||'{}')`);
