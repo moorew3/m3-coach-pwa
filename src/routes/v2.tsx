@@ -28,6 +28,7 @@ import { V2_VIEWPOINTS, V2_WORKOUTS } from "@/v2/catalog";
 import { LOW_IMPACT_STRENGTH, LOW_IMPACT_CARDIO, LOW_IMPACT_CARDIO_DRAFT, isPrivateCardioPreview } from "@/v2/low-impact-program";
 import { ORIGINAL_WEEK_WORKOUTS, originalWorkoutForToday } from "@/v2/original-week-workouts";
 import { compactSessions, rotatingSession, trainingWeek } from "@/v2/compact-sessions";
+import { BALANCED_WEEK, BALANCED_WEEK_WORKOUTS, balancedDay, LOW_IMPACT_RULE } from "@/v2/balanced-week";
 import { approvedCoachMedia, nextApprovedCoachMedia } from "@/v2/approved-coach-media";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
 import { movementCycleHold, originalMovementCycleHold, balancedMovementReplacement, balancedMovementRate } from "@/data/movement-cycle-review";
@@ -91,6 +92,7 @@ const SOURCE_WORKOUTS = [
   ...ORIGINAL_WEEK_WORKOUTS,
   ...V2_WORKOUTS,
   ...LOW_IMPACT_STRENGTH,
+  ...BALANCED_WEEK_WORKOUTS,
   ...(LOW_IMPACT_CARDIO_DRAFT.releaseReady ? [LOW_IMPACT_CARDIO] : []),
 ];
 const ALL_V2_WORKOUTS = SOURCE_WORKOUTS.flatMap(compactSessions);
@@ -146,7 +148,7 @@ function V2Coach() {
     setCardioPreview(preview);
     setBandReview(preview && new URLSearchParams(window.location.search).get("band-review") === "1");
   }, []);
-  const newPreset = workout.id.startsWith("low-impact-");
+  const newPreset = workout.id.startsWith("low-impact-") || workout.id.startsWith("balanced-week-");
   const [safetyHold, setSafetyHold] = useState(false);
   const safetyHoldRef = useRef(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -1224,6 +1226,28 @@ function V2Coach() {
           </button>
           </div>
         </header>
+        {!session.running && !cardioPreview && <details data-testid="balanced-week" className="mt-3 rounded-2xl border border-cyan-300/25 bg-[#111820] px-4 py-3">
+          <summary className="cursor-pointer text-sm font-black text-cyan-100">My low-impact training week · {balancedDay().day}: {balancedDay().title}</summary>
+          <p className="mt-2 text-xs font-bold text-white/90">{LOW_IMPACT_RULE}</p>
+          <p className="mt-1 text-xs text-white/65">Build toward the suggested time at a comfortable pace. Start shorter if needed. Add the optional cardio separately; these are not continuous class runtimes. Keep clinician restrictions and existing movement permissions in effect.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {BALANCED_WEEK.map(day => {
+              const current = day.day === balancedDay().day;
+              const planned = day.workoutId ? ALL_V2_WORKOUTS.find(item => item.id === day.workoutId) : undefined;
+              return <section key={day.day} className={`rounded-xl border p-3 ${current ? "border-cyan-300/50 bg-cyan-300/10" : "border-white/10 bg-black/20"}`}>
+                <p className="text-xs font-bold text-cyan-100">{day.day}{current ? " · Today" : ""} · {day.target}</p>
+                <p className="mt-1 text-sm font-bold text-white">{day.title}</p>
+                <p className="mt-1 text-xs text-white/65">{day.note}</p>
+                {planned && <button type="button" disabled={safetyHold || !(canReplaceUnstarted || (hydrated && session.phase === "complete"))} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40" onClick={() => {
+                  if (safetyHoldRef.current || session.running || !(canReplaceUnstarted || (hydrated && session.phase === "complete"))) return;
+                  resetSession(planned);
+                  setLiveCue(planned.title + " loaded for review. Check every movement and permission before Start.");
+                }}>Load {day.day === "Thursday" ? "mobility" : "session"} for review</button>}
+              </section>;
+            })}
+          </div>
+          <p className="mt-2 text-xs text-white/60">Loading a plan never starts training. Finish the current session before replacing it. Your original workout library remains available.</p>
+        </details>}
         {advanced && !session.running && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-300/25 bg-cyan-300/[.07] px-4 py-3">
           <div>
             <p className="text-xs font-black text-cyan-200">Your shorter training sessions · maximum 6 movements.</p>
@@ -1693,6 +1717,7 @@ function V2Coach() {
                 </select>
               </label>
               <p className="mt-2 text-xs text-white/50">{workout.focus}</p>
+              <p className="mt-1 text-xs font-bold text-cyan-100">{LOW_IMPACT_RULE} Treadmill intervals are walking only.</p>
               {newPreset && <p className="mt-2 text-xs text-amber-200">Only train with clearance for the exact demonstrated positions, resistance, transfers and leg loading. Some clips show standing movements and foot-braced rowing. No jumping does not mean no leg loading.</p>}
               {circuit && !LOW_IMPACT_CARDIO_DRAFT.releaseReady && <p role="status" className="mt-2 text-xs text-amber-200">Development QA preview: short demonstrations loop; continuous choreography has not been released. {reviewBand ? "Band pull-apart uses an independent athlete candidate for review. " : ""}Review only unless your clinician has cleared every shown movement.</p>}
               <p className="mt-2 text-xs font-bold text-cyan-200" data-testid="session-movement-count">{workout.exercises.length} movements · maximum 6 per session</p>
