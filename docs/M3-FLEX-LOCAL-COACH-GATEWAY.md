@@ -1,0 +1,35 @@
+# M3 Flex — local coaching intelligence foundation
+
+This is an additive component of the existing V2 project, not a replacement app or duplicate agent. The owner's Windows host already runs the M3-FLEX motion diagnostic LocalAgent and Ollama. Its local inventory includes `qwen2.5:1.5b`, `qwen2.5:7b`, `qwen3:4b`, and `qwen2.5-coder:7b`. A real local inference test with the installed 1.5B model returned an intent in approximately four seconds. Use the small model for a constrained read-only question interpreter; do not download a new model or change the existing scheduled worker.
+
+## Architecture and limits
+
+Existing workout route → existing symptom/permission gate and voice command handler → existing deterministic answer → **only if an unanswered read-only question and the owner explicitly pairs**: browser adapter → authenticated loopback-only Node gateway → installed Ollama model → allowlisted intent → existing deterministic answer with actual session/log context.
+
+The model is not a source of authoritative coaching advice. It may interpret a natural-language question; untrusted output is discarded except for a fixed intent label. Never allow the model to start exercise, log performance, change a restriction, write records, diagnose, prescribe nutrition targets, or set load. No data beyond the explicitly submitted question is sent to Ollama. No authentication key, history, photo, camera frame or nutrition database is sent to the model. No gateway request body is persisted. Existing storage and approved Marcus recordings remain the source of truthful coaching. Do not promise arbitrary natural speech until the exact voice's supported real-time playback and costs are verified.
+
+The gateway binds only to 127.0.0.1 on the computer running the Flex browser, not to a LAN/public interface. It requires the exact active Flex HTTPS origin and a process-random one-session pairing token on each request. The browser client stores it in memory, never localStorage, and does not connect automatically. CORS preflight is limited to the actual Flex origin. The gateway verifies the selected model is locally installed, uses fixed loopback Ollama URLs, rejects cloud-named models and disallows redirects. It does not change Ollama configuration; verify that the user's Ollama process is configured for local/offline inference before representing the complete workflow as offline. A synthetic response is never treated as an actual inference. This foundation does not expose the model to Sarah, a phone, or another computer. A separate owner-authorized authenticated cross-device connection is a later design problem; no public endpoint or tunnel is provisioned.
+
+## Run and test
+
+From the repository root on the existing Node/Ollama host:
+
+```powershell
+node --test scripts/test-local-coach-gateway.mjs
+$env:M3_FLEX_LOCAL_MODEL = 'qwen2.5:1.5b'
+node scripts/local-coach-gateway.mjs
+```
+
+The second command prints a private ephemeral pairing token in that terminal; never paste it into chat or commit it. Stop with Ctrl+C to invalidate the token. The health route confirms only an authenticated gateway connection, not model availability. The intent route returns a fixed label and model-response flag; unavailable models return 503. No service is installed at startup by this source change.
+
+## Integration acceptance (not part of this source-only draft)
+
+PR #95 already modifies the central route's coaching context, workout plans, symptoms and nutrition/history answers. Do not overwrite it or duplicate its work. When its exact-head CI is passing and it is integrated, add a small opt-in model pairing control within the existing advanced conversation settings. Use `createLocalCoachClient` and the following sequence, rather than modifying the recorder or exercise engine:
+
+1. Keep `safetyConcern` and all existing command/permission handling before any model call. No model call for symptom reports, private preview, execution commands, or questions already answered by the existing router.
+2. When the deterministic local reply explicitly cannot answer, and the user has paired, call `interpret(originalQuestion)`. Retain original question in the conversation display; pass the canonical question to the existing deterministic reply function only for an `interpreted` result. Never dispatch voice commands from a classified label. No raw model reply is displayed or spoken.
+3. Preserve existing symptom hold check and cancellation on pause/stop, disconnect, new question, unmount, safety hold and voice interruption. Recheck session identity before publishing an answer. Only play already-approved matching Marcus recordings. Never synthesize arbitrary model text with an unapproved voice.
+4. The actual hosted HTTPS URL must be tested on the same Windows browser with its real local-network permission/CORS restrictions. Do not claim that the secure loopback helper works on Android, mirror or glasses remotely. If Chromium denies local network requests, keep the deterministic fallback and design a local same-origin deployment, not a public Ollama tunnel.
+5. Test precise nutrition logs and actual-load questions against isolated fixtures; no private owner data required for CI. Verify a live local answer with the real model and measure response time. Test stop/pause and disconnect across in-flight requests, controller abort, and missing/unavailable model. Do not make an automatic deployment, change media, or enable any new paid provider.
+
+Current release gate: this is the gateway plus client protocol and focused tests. The user-facing integration, live-browser acceptance, full conversation engine, spoken replies, avatar synchronization, camera validation and private memory synchronization remain incomplete.
