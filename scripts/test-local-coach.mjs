@@ -30,3 +30,27 @@ for (const question of ["How many reps?","How do I breathe with chest pain?","I 
 assert.match(route,/playMarcusTrainer\(exercise\.motionKey, part\)/);
 assert.match(route,/replyRecording\.motionKey, replyRecording\.part/);
 console.log("PASS: approved Marcus segment routing and replay, dynamic and medical questions excluded.");
+
+/** Release guard: the retired short pack is recoverable separately, but the
+ * canonical build and V2 introduction must require only the approved trainer
+ * recordings. All active media download/validation remains mandatory. */
+const pkg=JSON.parse(await readFile("package.json","utf8"));
+assert.equal(pkg.scripts["assets:restore-legacy-marcus"],"node scripts/fetch-marcus-audio.mjs");
+assert.doesNotMatch(pkg.scripts.build,/fetch-marcus-audio/);
+assert.match(pkg.scripts.build,/fetch-marcus-trainer\.mjs && node scripts\/fetch-approved-motion\.mjs && node scripts\/fetch-cinematic-previews\.mjs && vite build/);
+const legacy=await readFile("scripts/fetch-marcus-audio.mjs","utf8");
+assert.match(legacy,/public\/media\/marcus\/intro\.wav/);
+assert.match(legacy,/public\/media\/marcus\/cues\.wav/);
+const cue=await readFile("src/v2/marcus-cue-audio.ts","utf8");
+assert.match(cue,/MARCUS_GENERAL_RECORDINGS\.intro\.url/);
+assert.doesNotMatch(cue,/\/media\/marcus\/(intro|cues)\.wav/);
+assert.match(cue,/playRecordedCoachAudio\(INTRO_URL, "marcus", undefined, waitForEnd\)/);
+assert.match(cue,/preloadRecordedCoachAudio\(INTRO_URL\)/);
+for (const call of route.matchAll(/playMarcusCue\(("[^"]+"|'[^']+')/g)) assert.equal(call[1],'"intro"');
+const manifest=await readFile("src/v2/marcus-trainer-recordings.ts","utf8");
+assert.match(manifest,/"intro":\s*\{\s*"url": "\/media\/marcus-trainer\/intro\.mp3"/);
+const audit=JSON.parse(await readFile("scripts/marcus-trainer-audit.json","utf8"));
+assert.equal(audit.voiceId,"0fadce1e82af494a93873aa38ea8d106");
+assert.equal(audit.recordings.length,67);
+assert.ok(audit.recordings.some(item=>item.key==="intro"&&item.duration>1&&item.sha256));
+console.log("PASS: canonical intro retains approved Marcus, inactive legacy pack no longer blocks builds; active media validation retained.");
