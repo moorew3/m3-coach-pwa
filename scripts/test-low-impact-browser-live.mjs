@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 const smoke = process.argv.includes("--smoke");
 const demoLibrary = process.argv.includes("--demo-library");
@@ -243,32 +244,59 @@ try {
     const permissions={clearance:"restricted",priorities:[],approvedMovements:["chest-press","lat-pulldown"]};
     await call("Page.addScriptToEvaluateOnNewDocument",{source:`if(!localStorage.getItem(${JSON.stringify(goalKey)}))localStorage.setItem(${JSON.stringify(goalKey)},${JSON.stringify(JSON.stringify(permissions))});`});
     await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    // Check the actual production-preview delivery before testing media controls.
+    // These are the two exact, already-reviewed independent demonstrator files.
+    for (const [file,sha256] of [
+      ["stepAltCurl-balanced-v1.mp4","972e5c95890476ca73e4199b4dd287dc4c5d03dc2dbd362d07978c7139899111"],
+      ["stepShoulderPress-balanced-v1.mp4","d6c483c2599d479387527c4b6e3f39acf57cbd95721ca51cd759724dfc9bcef7"],
+    ]) {
+      const url=origin+"/api/public/exercise-video?path="+encodeURIComponent("/media/recovered/"+file);
+      const full=await fetch(url);
+      assert.equal(full.status,200,file+" delivery");
+      assert.equal(full.headers.get("content-type"),"video/mp4");
+      const bytes=Buffer.from(await full.arrayBuffer());
+      assert.equal(createHash("sha256").update(bytes).digest("hex"),sha256,file+" exact reviewed bytes");
+      const range=await fetch(url,{headers:{Range:"bytes=0-31"}});
+      assert.equal(range.status,206,file+" range delivery");
+      assert.equal(range.headers.get("content-range"),"bytes 0-31/"+bytes.length);
+      assert.deepEqual(Buffer.from(await range.arrayBuffer()),bytes.subarray(0,32));
+    }
+    async function selectAndPlayReviewedDemo(name,file) {
+      const expectedPath="/media/recovered/"+file;
+      const matches=`(()=>{const v=document.querySelector('[data-testid=reviewed-demo-video]'); return !!v && new URL(v.src,location.href).searchParams.get('path')===${JSON.stringify(expectedPath)};})()`;
+      try {
+        // Server-rendered buttons can be visible before React attaches handlers.
+        // Retry only while the exact selected button is not pressed.
+        await wait(`(()=>{const b=[...document.querySelectorAll('button[aria-pressed]')].find(b=>b.querySelector('span')?.textContent===${JSON.stringify(name)});if(!b)return false;if(b.getAttribute('aria-pressed')!=='true'){b.click();return false;}return ${matches};})()`);
+        // The production video intentionally uses preload="metadata": Chrome
+        // may stop at HAVE_METADATA (1) until play(), not HAVE_CURRENT_DATA (2).
+        // Demand actual decoded moving playback AFTER starting the video.
+        await wait(`(${matches})&&document.querySelector('[data-testid=reviewed-demo-video]').readyState>=1`);
+        assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-video]').muted"),true);
+        assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-video]').duration"),14.375);
+        await ev("document.querySelector('[data-testid=reviewed-demo-video]').play().then(()=>true)");
+        await wait(`(${matches})&&document.querySelector('[data-testid=reviewed-demo-video]').readyState>=2&&document.querySelector('[data-testid=reviewed-demo-video]').currentTime>1&&!document.querySelector('[data-testid=reviewed-demo-video]').paused`);
+        await ev("document.querySelector('[data-testid=reviewed-demo-video]').pause();true");
+      } catch(error) {
+        const observed=await ev("(()=>{const v=document.querySelector('[data-testid=reviewed-demo-video]');return {selected:[...document.querySelectorAll('button[aria-pressed=true]')].map(b=>b.querySelector('span')?.textContent),src:v?.src,readyState:v?.readyState,networkState:v?.networkState,error:v?.error?.code,duration:v?.duration,currentTime:v?.currentTime,paused:v?.paused};})()").catch(()=>null);
+        console.error("Reviewed demonstration playback failure:",name,observed);
+        throw error;
+      }
+    }
     // Check the actual responsive library, not only selector unit assertions.
     await call("Page.navigate",{url:origin+"/demo-library"});
     await wait("!!document.querySelector('[data-testid=reviewed-demo-panel]')");
     for(const name of ["Reverse Step + Row","Bulgarian Split Squat","Cable Punch"]){
       assert.equal(await ev(`[...document.querySelectorAll('button[aria-pressed]')].some(b=>b.querySelector('span')?.textContent===${JSON.stringify(name)})`),false,name+" must not be released");
     }
-    await ev("[...document.querySelectorAll('button[aria-pressed]')].find(b=>b.querySelector('span')?.textContent==='Step + Alternating Curl').click();true");
-    await wait("document.querySelector('[data-testid=reviewed-demo-video]')?.src.includes('stepAltCurl-balanced-v1.mp4')&&document.querySelector('[data-testid=reviewed-demo-video]').readyState>=2");
-    assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-video]').muted"),true);
-    await ev("document.querySelector('[data-testid=reviewed-demo-video]').play();true");
-    await wait("document.querySelector('[data-testid=reviewed-demo-video]').currentTime>1");
-    assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-video]').duration"),14.375);
-    await ev("document.querySelector('[data-testid=reviewed-demo-video]').pause();true");
+    await selectAndPlayReviewedDemo("Step + Alternating Curl","stepAltCurl-balanced-v1.mp4");
     await wait("document.querySelector('[data-testid=reviewed-demo-panel] audio')?.src.includes('stepAltCurl-balanced-v1.mp3')");
     await ev("document.querySelector('[data-testid=reviewed-demo-panel] audio').play().catch(()=>{});true");
     await wait("document.querySelector('[data-testid=reviewed-demo-panel] audio').currentTime>0.5");
     await ev("document.querySelector('[data-testid=reviewed-demo-panel] audio').pause();true");
     assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('Reviewed independent athlete')"),true);
     assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('curl the right dumbbell')&&document.querySelector('[data-testid=reviewed-demo-panel]').innerText.includes('curl the left dumbbell')"),true);
-    await ev("[...document.querySelectorAll('button[aria-pressed]')].find(b=>b.querySelector('span')?.textContent==='Step + Shoulder Press').click();true");
-    await wait("document.querySelector('[data-testid=reviewed-demo-video]')?.src.includes('stepShoulderPress-balanced-v1.mp4')&&document.querySelector('[data-testid=reviewed-demo-video]').readyState>=2");
-    assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-video]').muted"),true);
-    await ev("document.querySelector('[data-testid=reviewed-demo-video]').play();true");
-    await wait("document.querySelector('[data-testid=reviewed-demo-video]').currentTime>1");
-    assert.equal(await ev("document.querySelector('[data-testid=reviewed-demo-video]').duration"),14.375);
-    await ev("document.querySelector('[data-testid=reviewed-demo-video]').pause();true");
+    await selectAndPlayReviewedDemo("Step + Shoulder Press","stepShoulderPress-balanced-v1.mp4");
     await wait("document.querySelector('[data-testid=reviewed-demo-panel] audio')?.src.includes('stepShoulderPress-balanced-v1.mp3')");
     await ev("document.querySelector('[data-testid=reviewed-demo-panel] audio').play().catch(()=>{});true");
     await wait("document.querySelector('[data-testid=reviewed-demo-panel] audio').currentTime>0.5");
