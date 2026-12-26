@@ -1,10 +1,8 @@
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { restorePinnedMarcus } from './restore-pinned-marcus.mjs';
 
 // Existing owner-approved recordings only; never generate or substitute a voice.
 const audit = JSON.parse(await readFile(new URL('./marcus-trainer-audit.json', import.meta.url), 'utf8'));
-await mkdir('public/media/marcus-trainer', { recursive: true });
-const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 function sourceDuration(bytes) {
   if ((bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) || bytes.toString('ascii', 0, 3) === 'ID3') {
     let offset = bytes.toString('ascii', 0, 3) === 'ID3'
@@ -47,19 +45,13 @@ let cursor = 0;
 await Promise.all(Array.from({ length: 4 }, async () => {
   while (cursor < audit.recordings.length) {
     const clip = audit.recordings[cursor++];
-    const file = `public/media/marcus-trainer/${clip.key}.mp3`;
-    const existing = await readFile(file).catch(() => null);
-    if (existing && hash(existing) === clip.sha256) continue;
-    const response = await fetch(clip.audio_url, { signal: AbortSignal.timeout(60000) });
-    if (!response.ok) throw new Error(`Marcus recording ${clip.key}: HTTP ${response.status}`);
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const {bytes,source}=await restorePinnedMarcus(`marcus-trainer/${clip.key}.mp3`,clip.audio_url);
     // The audit identifies the local 64kbps copy. The approved source can
     // return a higher bitrate MP3 despite its .wav suffix. Validate its
     // actual audio frames and duration, then preserve the source bytes.
     const duration = sourceDuration(bytes);
     if (Math.abs(duration - clip.duration) > 0.25)
       throw new Error(`Marcus recording ${clip.key}: source duration mismatch`);
-    await writeFile(file, bytes);
-    console.log(`Restored approved Marcus recording: ${clip.key}`);
+    console.log(`Restored exact approved Marcus recording: ${clip.key} (${source})`);
   }
 }));
