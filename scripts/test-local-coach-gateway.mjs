@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import http from 'node:http';
-import {createGateway, INTENTS, ORIGIN, localClassifier, parseIntent} from './local-coach-gateway.mjs';
+import {createGateway, INTENTS, ORIGIN, localClassifier, parseIntent, reconcileIntent} from './local-coach-gateway.mjs';
 
 const token='ab'.repeat(32);
 const auth={Origin:ORIGIN,Authorization:`Bearer ${token}`,'Content-Type':'application/json'};
@@ -45,6 +45,10 @@ test('classifier uses only loopback Ollama, rejects missing/cloud models and ign
   assert.throws(()=>localClassifier({model:'my-model:cloud',fetchImpl}));
   await assert.rejects(localClassifier({model:'not-installed',fetchImpl})('What is next?',AbortSignal.timeout(500)),/not found/);
   assert.equal(parseIntent('{bad JSON'),'unknown');assert.equal(parseIntent('{"intent":"__proto__"}'),'unknown');assert.equal(parseIntent('{"intent":"start"}'),'unknown');
+  assert.equal(reconcileIntent('What did I lift the previous time I did this exercise?','current_load'),'prior_load');
+  assert.equal(reconcileIntent('How much water have I consumed today?','nutrition_log'),'hydration_log');
+  assert.equal(reconcileIntent('Which exercise comes afterward?','technique'),'next');
+  assert.equal(reconcileIntent('Completely unrelated','delete'),'unknown');
   for(const intent of INTENTS)assert.equal(parseIntent({intent}),intent);
 });
 
