@@ -42,6 +42,7 @@ test('classifier uses only loopback Ollama, rejects missing/cloud models and ign
   assert.equal(await classify('How much did I lift before?',AbortSignal.timeout(1000)),'prior_load');
   assert.equal(calls.length,2);assert.ok(calls.every(([url,opts])=>url.startsWith('http://127.0.0.1:11434/') && opts.redirect==='error'));
   const body=JSON.parse(calls[1][1].body);assert.equal(body.model,'qwen2.5:1.5b');assert.equal(body.stream,false);assert.deepEqual(JSON.parse(body.prompt),{question:'How much did I lift before?'});
+  assert.deepEqual(body.format.properties.intent.enum,INTENTS);assert.equal(body.format.additionalProperties,false);
   assert.throws(()=>localClassifier({model:'my-model:cloud',fetchImpl}));
   await assert.rejects(localClassifier({model:'not-installed',fetchImpl})('What is next?',AbortSignal.timeout(500)),/not found/);
   assert.equal(parseIntent('{bad JSON'),'unknown');assert.equal(parseIntent('{"intent":"__proto__"}'),'unknown');assert.equal(parseIntent('{"intent":"start"}'),'unknown');
