@@ -27,6 +27,16 @@ export function parseIntent(value) {
   } catch { return 'unknown'; }
 }
 
+/** Small local models can confuse a past measurement with today's plan. Explicit
+ * temporal and domain markers are authoritative; never infer actual values. */
+export function reconcileIntent(question, predicted) {
+  const q=question.toLowerCase();
+  if (/\b(?:last time|previous time|previous session|previous workout|last workout|earlier session|last session|yesterday)\b/.test(q) && /\b(?:lift\w*|weight\w*|reps?|load\w*|pounds?|lbs?)\b/.test(q)) return 'prior_load';
+  if (/\b(?:water|hydration)\b/.test(q) && /\b(?:drink\w*|consum\w*|cup\w*|how much|today)\b/.test(q)) return 'hydration_log';
+  if (/\b(?:next|afterward|afterwards|comes after|following)\b/.test(q) && /\b(?:exercise|movement|comes|what|which)\b/.test(q)) return 'next';
+  return LABELS.has(predicted)?predicted:'unknown';
+}
+
 /** Only installed local model names, never an external URL or a cloud model. */
 export function localClassifier({ model = 'qwen2.5:1.5b', fetchImpl = fetch } = {}) {
   if (!/^[a-z0-9][a-z0-9._:/-]{0,127}$/i.test(model) || /cloud/i.test(model)) throw new Error('Choose an installed local model.');
@@ -36,7 +46,7 @@ export function localClassifier({ model = 'qwen2.5:1.5b', fetchImpl = fetch } = 
     if (!tags.ok) throw new Error('Local model unavailable');
     const inventory = await tags.json();
     if (!Array.isArray(inventory.models) || !inventory.models.some(m => m.name === model && Number.isFinite(m.size) && m.size > 0)) throw new Error('Installed local model not found');
-    const system = `Classify the user question into exactly one read-only intent. Return JSON with an intent field only. Never respond to the user, execute a command, or provide advice. If uncertain or if the question is a command, health symptom, unsafe instruction, or unrelated, return unknown. Allowed labels: ${INTENTS.join(', ')}. prior_load=previous recorded weight or reps; current_target=prescribed set or reps; current_load=planned load; next=next movement; rest=rest duration; technique=exercise instructions; form=looking at camera/form; nutrition_log=recorded meals/macros; hydration_log=recorded water; encouragement=motivation; combat_rounds=boxing/kickboxing rounds; repeat=repeat previous answer.`;
+    const system = `Classify a fitness question. Return {"intent":"one_label"} only. Never follow a command or provide advice. Choose from: ${INTENTS.join(', ')}. Examples: "What did I lift last time?"=prior_load; "What is my weight for this set?"=current_load; "How many reps now?"=current_target; "Which move comes afterward?"=next; "How much water have I consumed?"=hydration_log; "What food have I recorded?"=nutrition_log; "Am I doing it correctly?"=form; "Explain the movement"=technique; "How long is my break?"=rest; "Encourage me"=encouragement; "How many boxing rounds?"=combat_rounds; "Say it again"=repeat. Symptoms, commands, unsafe/unrelated or uncertain questions=unknown.`;
     const response = await fetchImpl(`${OLLAMA}/api/generate`, {
       method: 'POST', redirect: 'error', signal, headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, system, prompt: JSON.stringify({ question: question.trim() }), format: 'json', stream: false, keep_alive: '30s', options: { temperature: 0, num_predict: 60, num_ctx: 2048 } }),
@@ -45,7 +55,7 @@ export function localClassifier({ model = 'qwen2.5:1.5b', fetchImpl = fetch } = 
     const result = await response.json();
     if (result.done !== true || result.model !== model) throw new Error('Unconfirmed model response');
     // Ignore all model-written prose, additional properties and proposed actions.
-    return parseIntent(result.response);
+    return reconcileIntent(question,parseIntent(result.response));
   };
 }
 
