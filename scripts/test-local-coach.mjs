@@ -31,12 +31,12 @@ assert.match(route,/playMarcusTrainer\(exercise\.motionKey, part\)/);
 assert.match(route,/replyRecording\.motionKey, replyRecording\.part/);
 console.log("PASS: approved Marcus segment routing and replay, dynamic and medical questions excluded.");
 
-/** Release guard: the retired short pack is recoverable separately, but the
- * canonical build and V2 introduction must require only the approved trainer
- * recordings. All active media download/validation remains mandatory. */
+/** Release guard: the active V2 introduction still uses the approved trainer
+ * recording. Keep the exact retired short pack available in production builds
+ * as an owner-deployment recovery source; do not preload it in the app. */
 const pkg=JSON.parse(await readFile("package.json","utf8"));
 assert.equal(pkg.scripts["assets:restore-legacy-marcus"],"node scripts/fetch-marcus-audio.mjs");
-assert.doesNotMatch(pkg.scripts.build,/fetch-marcus-audio/);
+assert.match(pkg.scripts.build,/node scripts\/fetch-marcus-audio\.mjs && node scripts\/fetch-marcus-trainer\.mjs/);
 assert.match(pkg.scripts.build,/fetch-marcus-trainer\.mjs && node scripts\/fetch-approved-motion\.mjs && node scripts\/fetch-cinematic-previews\.mjs && vite build/);
 const legacy=await readFile("scripts/fetch-marcus-audio.mjs","utf8");
 assert.match(legacy,/public\/media\/marcus\/intro\.wav/);
@@ -53,4 +53,4 @@ const audit=JSON.parse(await readFile("scripts/marcus-trainer-audit.json","utf8"
 assert.equal(audit.voiceId,"0fadce1e82af494a93873aa38ea8d106");
 assert.equal(audit.recordings.length,67);
 assert.ok(audit.recordings.some(item=>item.key==="intro"&&item.duration>1&&item.sha256));
-console.log("PASS: canonical intro retains approved Marcus, inactive legacy pack no longer blocks builds; active media validation retained.");
+console.log("PASS: canonical intro retains approved Marcus, exact retired pack remains recoverable and active media validation retained.");

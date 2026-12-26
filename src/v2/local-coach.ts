@@ -84,6 +84,14 @@ function nutritionReply(q: string, nutrition: LocalNutritionContext | undefined)
   return parts.join(" ");
 }
 
+function restReply(context: LocalCoachContext): string {
+  if (context.phase === "rest" && nonnegative(context.remainingSeconds))
+    return `You have ${context.remainingSeconds} seconds of rest left.`;
+  if (nonnegative(context.restSeconds))
+    return `Your programmed rest is ${context.restSeconds} seconds. Recover before the next set.`;
+  return "I cannot read the programmed rest duration. Follow the displayed workout controls.";
+}
+
 // Deterministic, device-local coaching. No network or metered inference.
 export function localCoachReply(message: string, context: LocalCoachContext): string {
   const q = message.toLowerCase().trim();
@@ -100,9 +108,13 @@ export function localCoachReply(message: string, context: LocalCoachContext): st
   // Route explicit nutrition and previous-performance questions before
   // generic target/weight/rest terms so they use the right domain.
   if (nutritionIntent.test(q)) return nutritionReply(q, context.nutrition);
-  if (/\b(?:last time|previous (?:session|workout|attempt)|last workout)\b/.test(q)) {
+  // A previous actual load must never be answered using today's target.
+  const asksPriorLoad = /\b(?:last time|previous (?:session|workout|attempt)|last workout)\b/.test(q) ||
+    /\b(?:previous|prior|past)\s+(?:actual\s+)?(?:load|weight|reps?|performance)\b/.test(q) ||
+    /\b(?:did i|have i)\s+(?:lift\w*|use\w*|record\w*|log\w*)\b.*\b(?:before|previously|last session)\b/.test(q);
+  if (asksPriorLoad) {
     const previous = context.previousSet;
-    if (!previous || previous.reps === null || previous.actualLbs === null)
+    if (!previous || !nonnegative(previous.reps) || !nonnegative(previous.actualLbs))
       return "No comparable previous recorded reps and actual load are available for this set. A programmed target is not proof of performance.";
     return `On ${previous.day}, set ${previous.set} of ${exercise} recorded ${previous.reps} reps at ${previous.actualLbs} lb actual load. Review your movement permissions and comfort; I have not changed today's target.`;
   }
@@ -121,13 +133,20 @@ export function localCoachReply(message: string, context: LocalCoachContext): st
   }
   if (/how many.*(rep|set)|target|prescri|what.*(rep|set)|which set/.test(q))
     return exercise + ": " + (context.target || "use the target shown") + (context.totalSets ? ". Set " + (context.setNumber ?? 1) + " of " + context.totalSets : "") + ".";
+  // Time until a different exercise cannot be inferred from a single phase timer.
+  if (/\b(?:how long|how much time|time remaining|time left)\b.*\b(?:until|before)\b.*\bnext (?:exercise|movement)\b/.test(q))
+    return "I cannot determine the total time until the next exercise from the current phase timer alone. Follow the displayed session and rest timers.";
+  // An explicit rest-duration question takes precedence over current work time
+  // and phrases such as 'after this' that otherwise select the next exercise.
+  if (/\b(?:rest|break)\b/.test(q) && /\b(?:how long|how much|time|seconds|duration|programmed|remaining)\b/.test(q))
+    return restReply(context);
   if (/next|after this/.test(q)) return context.next ? "Next is " + context.next + "." : "This is the final exercise in the selected workout.";
   if (/\b(?:time left|time remaining|how much time|how long|seconds left)\b/.test(q) &&
       context.phase === "work" && nonnegative(context.remainingSeconds))
     return `${context.remainingSeconds} seconds remain in the current work interval.`;
   if (/rest|break|how long|time left/.test(q))
-    return context.phase === "rest" && context.remainingSeconds != null ? "You have " + context.remainingSeconds + " seconds of rest left." : "Your programmed rest is " + (context.restSeconds ?? 0) + " seconds. Recover before the next set.";
-  if (/too heavy|too light|weight|load|harder|easier|fatigue|tired/.test(q))
+    return restReply(context);
+  if (/too heavy|too light|weight|load|harder|easier|fatigue|tired/.test(q) || /\bhow much (?:am i|should i|will i) (?:lift|lifting)\b/.test(q))
     return (context.weight ? "Your logged target is " + context.weight + " pounds. " : "") + "Choose a manageable load that allows controlled reps. If you cannot maintain the prescribed form, reduce the load or stop. Change the target using the workout controls.";
   if (/how.*(look|doing|form)|did i.*(right|well)|count.*rep/.test(q)){
     if (context.camera?.active && (context.camera.confidence ?? 0) >= 0.65 && context.camera.cue)

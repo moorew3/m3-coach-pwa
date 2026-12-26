@@ -67,6 +67,22 @@ assert.match(reply("How does my form look?",strength),/cannot reliably see/);
 assert.match(reply("What is next?",{next:"Chest press"}),/Next is Chest press/);
 assert.match(reply("Encourage me",strength),/safe|controlled|progress|rest/i);
 
+
+// Explicit time/load paraphrases must select the correct recorded context;
+// a missing fact cannot be converted into a fabricated zero or a target.
+const timed = {...strength, phase:"work", remainingSeconds:27,next:"Chest press"};
+assert.match(reply("How much time is left for rest?",timed),/programmed rest is 60 seconds/);
+assert.match(reply("How long is my rest after this?",timed),/programmed rest is 60 seconds/);
+assert.match(reply("What was my previous actual load?",timed),/65 lb actual load/);
+assert.match(reply("How much did I lift before?",timed),/65 lb actual load/);
+assert.match(reply("How much am I lifting?",timed),/logged target is 80 pounds/);
+assert.match(reply("How much time until the next exercise?",timed),/cannot determine the total time/);
+assert.match(reply("How much time left for rest?",{...timed,restSeconds:undefined}),/cannot read the programmed rest duration/);
+assert.match(reply("How much time left for rest?",{...timed,restSeconds:0}),/programmed rest is 0 seconds/);
+assert.match(reply("How much time remains?",timed),/27 seconds remain in the current work interval/);
+assert.match(reply("Rest?",{...timed,restSeconds:undefined}),/cannot read the programmed rest duration/);
+assert.match(reply("What was my previous actual load?",{...timed,previousSet:{...strength.previousSet,actualLbs:NaN}}),/No comparable previous recorded reps and actual load/);
+
 // Structural check on the actual canonical V2 source: read-only context must
 // be supplied after the existing symptom-hold branch, with no new write path.
 const route=await readFile("src/routes/v2.tsx","utf8");
