@@ -15,7 +15,7 @@ import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY, PHYSIQUE_GOAL_C
 import { buildPermittedSession, restoreGoalSession } from "@/v2/adaptive-goal-session";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
-import { localCoachReply } from "@/v2/local-coach";
+import { localCoachReply, readLocalNutrition } from "@/v2/local-coach";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { useCoachSpeaking } from "@/lib/coach-voice";
 import { metricsSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
@@ -877,6 +877,16 @@ function V2Coach() {
       const context = {
         workout: session.workout.title,
         exercise: exercise?.name,
+        category: exercise?.category,
+        prescribedSeconds: exercise?.seconds,
+        movementAllowed: presetAllowed(),
+        nutrition: (() => {
+          try { return readLocalNutrition(window.localStorage); }
+          catch { return undefined; }
+        })(),
+        previousSet: historyReadable && lastStrength && lastSet
+          ? { day: lastStrength.day, set: lastSet.set, reps: lastSet.reps, actualLbs: lastSet.actualLbs }
+          : undefined,
         phase: session.phase,
         setNumber: session.setIndex + 1,
         totalSets: exercise?.sets,
@@ -953,6 +963,7 @@ function V2Coach() {
     session.exerciseIndex, session.workout, session.phase,
     session.setIndex, exercise?.id, exercise?.motionKey,
     exercise?.name, exercise?.sets, exercise?.reps, targetWeight, voiceOn, session.phaseSecondsLeft,
+    historyReadable, lastStrength, lastSet,
   ]);
 
   const toggleVoice = async () => {
