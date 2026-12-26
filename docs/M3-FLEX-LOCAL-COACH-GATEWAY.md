@@ -16,11 +16,19 @@ From the repository root on the existing Node/Ollama host:
 
 ```powershell
 node --test scripts/test-local-coach-gateway.mjs
+# Explicitly authorized local-model smoke; never part of cloud CI:
+node scripts/test-local-coach-real-smoke.mjs --local-model-approved
 $env:M3_FLEX_LOCAL_MODEL = 'qwen2.5:1.5b'
 node scripts/local-coach-gateway.mjs
 ```
 
-The second command prints a private ephemeral pairing token in that terminal; never paste it into chat or commit it. Stop with Ctrl+C to invalidate the token. The health route confirms only an authenticated gateway connection, not model availability. The intent route returns a fixed label and model-response flag; unavailable models return 503. No service is installed at startup by this source change.
+The gateway startup command prints a private ephemeral pairing token in that terminal; never paste it into chat or commit it. Stop with Ctrl+C to invalidate the token. The health route confirms only an authenticated gateway connection, not model availability. The intent route returns a fixed label and model-response flag; unavailable models return 503. No service is installed at startup by this source change.
+
+## December 26, 2026 — actual hardware evidence
+
+The existing 32 GB Windows host with integrated Iris Xe graphics was online and running Ollama on loopback. The 1.5B model's initial unconstrained JSON classifier misclassified previous load and subsequently missed two novel paraphrases. The 7B model produced a motivation intent but took 50.37 seconds cold; it also confused a technique question with form checking. No new models were downloaded. The corrected gateway uses an explicit JSON schema plus temporal/domain reconciliation and rejects arbitrary generated content.
+
+The final exact gateway SHA-256 `0f6a3f1bec9a9cd1e206b18b82a2f29c936f8531b361b535d0ad29005f4889ca` matched the copy in `Documents/M3-FLEX/LocalAgent/local-coach-gateway.mjs`. Actual authenticated HTTP smoke with the installed Qwen 1.5B model on that PC passed all six fixtures: prior load 3.49s, next exercise 0.58s, hydration 0.72s, model-only pep talk 0.65s, model-only hand positioning 0.59s, symptom bypass 0s with no inference. Model output was never treated as actual performance or medical advice. Focused local test suite passed four groups: HTTP origin/pairing, size/concurrency and command gates; fixed loopback and installed-model checks/strict labels; timeout fallback; browser adapter's explicit opt-in and fixed canonical mapping. These are limited synthetic cases, not a complete conversation-quality evaluation. The smoke process closed its listener, and the prior LocalAgent scheduled diagnostic worker was not changed. No new paid service or model download. Actual production browser pairing and dynamic speech remain untested.
 
 ## Integration acceptance (not part of this source-only draft)
 
