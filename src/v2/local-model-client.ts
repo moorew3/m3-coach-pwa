@@ -24,7 +24,8 @@ export type LocalModelResult = { status:'interpreted'; question:string; intent:I
 export function createLocalCoachClient(fetchImpl:typeof fetch = fetch) {
   let pairing = '';
   let ongoing:AbortController|null = null;
-  function disconnect() { pairing = ''; ongoing?.abort(); ongoing=null; }
+  function cancel() { ongoing?.abort(); ongoing=null; }
+  function disconnect() { pairing = ''; cancel(); }
   function pair(value:string) {
     disconnect();
     if (!/^[a-f0-9]{64}$/.test(value.trim())) return false;
@@ -32,10 +33,11 @@ export function createLocalCoachClient(fetchImpl:typeof fetch = fetch) {
   }
   async function health():Promise<boolean> {
     if (!pairing) return false;
+    const key=pairing;
     try {
-      const response=await fetchImpl(FLEX_LOCAL_HEALTH_URL,{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3500),headers:{Authorization:`Bearer ${pairing}`}});
+      const response=await fetchImpl(FLEX_LOCAL_HEALTH_URL,{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3500),headers:{Authorization:`Bearer ${key}`}});
       const result=await response.json();
-      return response.ok && result.version===1 && result.reachable===true && result.scope==='read-only-intent';
+      return pairing===key && response.ok && result.version===1 && result.reachable===true && result.scope==='read-only-intent';
     } catch { return false; }
   }
   async function interpret(question:string):Promise<LocalModelResult> {
@@ -55,5 +57,5 @@ export function createLocalCoachClient(fetchImpl:typeof fetch = fetch) {
     } catch { return {status:'unavailable'}; }
     finally {clearTimeout(timer);if (ongoing===controller) ongoing=null;}
   }
-  return {pair,disconnect,health,interpret};
+  return {pair,cancel,disconnect,health,interpret};
 }
