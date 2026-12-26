@@ -1,6 +1,7 @@
 /** Optional same-computer Flex helper. No automatic network request, storage,
  * provider metered calls or arbitrary model text; the pairing key is memory-only.
  * Never use a classification to execute an action or bypass symptom handling. */
+export const FLEX_LOCAL_ORIGIN = 'https://m3-coach-v2-visual-production.up.railway.app';
 export const FLEX_LOCAL_INTENT_URL = 'http://127.0.0.1:17884/v1/intent';
 export const FLEX_LOCAL_HEALTH_URL = 'http://127.0.0.1:17884/v1/health';
 export const canonicalQuestions = {
@@ -23,9 +24,11 @@ export type LocalModelResult = { status:'interpreted'; question:string; intent:I
 
 export function createLocalCoachClient(fetchImpl:typeof fetch = fetch) {
   let pairing = '';
+  let pairingVersion = 0;
+  let healthController:AbortController|null = null;
   let ongoing:AbortController|null = null;
   function cancel() { ongoing?.abort(); ongoing=null; }
-  function disconnect() { pairing = ''; cancel(); }
+  function disconnect() { pairingVersion++; pairing = ''; healthController?.abort(); healthController=null; cancel(); }
   function pair(value:string) {
     disconnect();
     if (!/^[a-f0-9]{64}$/.test(value.trim())) return false;
@@ -33,12 +36,16 @@ export function createLocalCoachClient(fetchImpl:typeof fetch = fetch) {
   }
   async function health():Promise<boolean> {
     if (!pairing) return false;
-    const key=pairing;
+    const key=pairing, version=pairingVersion;
+    healthController?.abort();
+    const controller=new AbortController(); healthController=controller;
+    const timer=setTimeout(()=>controller.abort(),3500);
     try {
-      const response=await fetchImpl(FLEX_LOCAL_HEALTH_URL,{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3500),headers:{Authorization:`Bearer ${key}`}});
+      const response=await fetchImpl(FLEX_LOCAL_HEALTH_URL,{credentials:'omit',cache:'no-store',redirect:'error',signal:controller.signal,headers:{Authorization:`Bearer ${key}`}});
       const result=await response.json();
-      return pairing===key && response.ok && result.version===1 && result.reachable===true && result.scope==='read-only-intent';
+      return !controller.signal.aborted && pairingVersion===version && pairing===key && response.ok && result.version===1 && result.reachable===true && result.scope==='read-only-intent';
     } catch { return false; }
+    finally { clearTimeout(timer); if(healthController===controller)healthController=null; }
   }
   async function interpret(question:string):Promise<LocalModelResult> {
     if (!pairing) return {status:'disabled'};

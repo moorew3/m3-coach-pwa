@@ -1,5 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { restorePinnedMarcus } from "./restore-pinned-marcus.mjs";
 
 const assets = [
   {
@@ -15,17 +14,6 @@ const assets = [
 ];
 
 for (const asset of assets) {
-  const response = await fetch(asset.url, { redirect: "follow" });
-  if (!response.ok) {
-    throw new Error(`Marcus audio download failed: ${response.status} ${response.statusText}`);
-  }
-
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength < asset.minBytes) {
-    throw new Error(`Marcus audio download was unexpectedly small: ${asset.path}`);
-  }
-
-  await mkdir(dirname(asset.path), { recursive: true });
-  await writeFile(asset.path, bytes);
-  console.log(`Saved ${asset.path} (${bytes.byteLength} bytes)`);
+  const result=await restorePinnedMarcus(asset.path.replace(/^public\/media\//, ""),asset.url);
+  console.log(`Preserved ${asset.path} (${result.bytes.length} bytes; ${result.source})`);
 }
