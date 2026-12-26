@@ -287,6 +287,27 @@ try {
     await call("Page.navigate",{url:origin+"/v2"});
     const state=()=>ev(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})||'{}')`);
     await wait("!!document.querySelector('[aria-label=\"Choose workout\"]') && !!document.querySelector('[data-testid=load-permitted-session]')");
+    // Weekly-plan acceptance: selecting a restricted workout must only load
+    // the review state. No permission changes, automatic start, or history.
+    await wait("!!document.querySelector('[data-testid=balanced-week] summary')");
+    const weeklyPermissions=await ev(`localStorage.getItem(${JSON.stringify(goalKey)})`);
+    await ev("document.querySelector('[data-testid=balanced-week] summary').click();true");
+    assert.equal(await ev("document.querySelectorAll('[data-testid=balanced-week] section').length"),7);
+    assert.equal(await ev("document.querySelector('[data-testid=balanced-week]').innerText.includes('No running, jumping, bouncing or forced pivots.')"),true);
+    assert.equal(await ev("[...document.querySelectorAll('[data-testid=balanced-week] section')].find(s=>s.innerText.startsWith('Sunday')).querySelector('button')===null"),true);
+    await ev("[...document.querySelectorAll('[data-testid=balanced-week] section')].find(s=>s.innerText.startsWith('Saturday')).querySelector('button').click();true");
+    await wait(`JSON.parse(localStorage.getItem(${JSON.stringify(normalKey)})).workoutId==='balanced-week-sat'`);
+    const weekly=await state();
+    assert.equal(weekly.session.phase,"ready");
+    assert.equal(weekly.session.elapsedSeconds,0);
+    assert.deepEqual(weekly.session.completedSetIds,[]);
+    await ev("document.querySelector('[aria-label=\"Start workout\"]').click();true");
+    await wait("document.querySelector('[data-testid=flex-live-cue]')?.textContent.includes('Review movement permissions')");
+    assert.equal((await state()).session.phase,"ready");
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(goalKey)})`),weeklyPermissions);
+    assert.equal(await ev(`localStorage.getItem(${JSON.stringify(historyKey)})`),null);
+    await ev("document.querySelector('[data-testid=balanced-week] summary').click();true");
+    console.log("PASS balanced-week UI: seven days, no-impact rule, review-only loading, unchanged permissions and no automatic history.");
     // Always reproduce the Monday treadmill ready screen even when CI runs
     // on a different day. This does not depend on the owner's local clock.
     await ev("[...document.querySelectorAll('button')].find(b=>b.innerText==='Training options').click();true");

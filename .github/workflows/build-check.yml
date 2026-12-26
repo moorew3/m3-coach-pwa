@@ -23,12 +23,24 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Production build
-        run: npm run build
+      - name: Local coaching cost and safety regression
+        run: node scripts/test-local-coach.mjs
+
+      - name: Balanced low-impact week and unified local coaching regression
+        run: |
+          node scripts/test-balanced-week.mjs
+          node scripts/test-unified-coach.mjs
+
+      - name: Source-only development compile (not release)
+        run: npm run build:dev
 
       - name: Type check
         id: type_check
         run: npx tsc --noEmit
+
+      - name: Production build
+        id: production_build
+        run: npm run build
 
       - name: Follow-along motion progress and phase clock regression
         run: |
@@ -81,9 +93,6 @@ jobs:
       - name: Adaptive personal session regression
         run: node scripts/test-adaptive-goal-session.mjs
 
-      - name: Local coaching cost and safety regression
-        run: node scripts/test-local-coach.mjs
-
       - name: Six-exercise session limit regression
         run: node scripts/test-compact-sessions.mjs
 
@@ -123,7 +132,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Full 19:40 live follow-along browser QA
-        if: always() && steps.type_check.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[full-cardio-qa]')
+        if: always() && steps.type_check.outcome == 'success' && steps.production_build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[full-cardio-qa]')
         timeout-minutes: 28
         run: |
           export FLEX_QA_BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"

@@ -1,23 +1,15 @@
 import { playRecordedCoachAudio, preloadRecordedCoachAudio, stopRecordedCoachAudio } from "./recorded-coach-player";
-/** All clips use the owner's approved Marcus voice. Full trainer recordings
- * share the same gesture-unlocked output as the short control cues. */
+import { MARCUS_GENERAL_RECORDINGS } from "./marcus-trainer-recordings";
 
-export type MarcusCue = "intro" | "start" | "rest" | "next" | "setTwo" | "complete";
-
-const INTRO_URL = "/media/marcus-trainer/intro.mp3";
-const PACK_URL = "/media/marcus/cues.wav";
-
-const SEGMENTS: Record<Exclude<MarcusCue, "intro">, readonly [number, number]> = {
-  start: [0.26, 0.80],
-  rest: [1.07, 1.66],
-  next: [2.04, 2.46],
-  setTwo: [2.63, 3.28],
-  complete: [3.52, 4.60],
-};
+/** The active Flex introduction uses the exact approved trainer recording.
+ * The historical intro.wav/cues.wav pack has no active callers and is retained
+ * by the explicit assets:restore-legacy-marcus archival command. Do not fetch
+ * that retired pack during normal app builds or preload it at runtime. */
+export type MarcusCue = "intro";
+const INTRO_URL = MARCUS_GENERAL_RECORDINGS.intro.url;
 
 export function preloadMarcusAudio() {
   preloadRecordedCoachAudio(INTRO_URL);
-  preloadRecordedCoachAudio(PACK_URL);
 }
 
 export function stopMarcusCue() {
@@ -25,10 +17,7 @@ export function stopMarcusCue() {
 }
 
 export function playMarcusCue(cue: MarcusCue, waitForEnd = false): Promise<boolean> {
-  return playRecordedCoachAudio(
-    cue === "intro" ? INTRO_URL : PACK_URL,
-    "marcus",
-    cue === "intro" ? undefined : SEGMENTS[cue],
-    waitForEnd,
-  );
+  // Refuse unsupported legacy cue requests; never substitute another voice.
+  if (cue !== "intro") return Promise.resolve(false);
+  return playRecordedCoachAudio(INTRO_URL, "marcus", undefined, waitForEnd);
 }
