@@ -1,5 +1,10 @@
 export type LocalCoachContext = {
   exercise?: string;
+  category?: "strength" | "boxing" | "kickboxing" | "cardio" | "core" | "mobility";
+  prescribedSeconds?: number;
+  movementAllowed?: boolean;
+  nutrition?: LocalNutritionContext;
+  previousSet?: { day: string; set: number; reps: number | null; actualLbs: number | null };
   workout?: string;
   phase?: string;
   setNumber?: number;
@@ -15,6 +20,70 @@ export type LocalCoachContext = {
   camera?: { active?: boolean; confidence?: number; reps?: number; cue?: string | null };
 };
 
+/** Read only the existing nutrition log. Never hydrate sync or write storage here.
+ * Match the store's UTC todayKey() and existing arm-growth-tracker:v1 persistence.
+ * Invalid totals are not replaced with fabricated zeros.
+ */
+export type LocalNutritionContext = {
+  food: { calories: number; protein: number; carbs: number; fat: number } | null;
+  water: number | null;
+};
+
+const record = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+const nonnegative = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+export function readLocalNutrition(
+  storage: Pick<Storage, "getItem">,
+  date = new Date().toISOString().slice(0, 10),
+): LocalNutritionContext | undefined {
+  try {
+    const raw = storage.getItem("arm-growth-tracker:v1");
+    const state = raw ? record(JSON.parse(raw)) : undefined;
+    const nutrition = record(state?.nutrition);
+    const day = record(nutrition?.[date]);
+    if (!day) return { food: null, water: null };
+    let food: LocalNutritionContext["food"] = null;
+    if (Array.isArray(day.entries) && day.entries.length) {
+      const total = { calories: 0, protein: 0, carbs: 0, fat: 0 };
+      let valid = true;
+      for (const entry of day.entries) {
+        const e = record(entry);
+        if (!e || !nonnegative(e.cal) || !nonnegative(e.protein) || !nonnegative(e.carbs) || !nonnegative(e.fat)) {
+          valid = false;
+          break;
+        }
+        total.calories += e.cal;
+        total.protein += e.protein;
+        total.carbs += e.carbs;
+        total.fat += e.fat;
+      }
+      if (valid && Object.values(total).every(nonnegative)) food = total;
+    }
+    return { food, water: nonnegative(day.water) && day.water > 0 ? day.water : null };
+  } catch { return undefined; }
+}
+
+const nutritionIntent = /\b(?:protein|nutrition|nutritional|meal(?:s)?|eat|eating|drink|hydration|water|calories|calorie|carbs?|carbohydrates|macros?|food|fuel)\b/;
+function nutritionReply(q: string, nutrition: LocalNutritionContext | undefined): string {
+  if (!nutrition) return "I cannot read today's saved nutrition log. Review your entries in Health; I won't guess what you've eaten or drunk.";
+  const { food, water } = nutrition;
+  const wantsWater = /\b(?:drink|hydration|water)\b/.test(q);
+  const wantsFood = /\b(?:protein|nutrition|nutritional|meal(?:s)?|eat|eating|calories|calorie|carbs?|carbohydrates|macros?|food|fuel)\b/.test(q);
+  const parts: string[] = [];
+  if (wantsFood || !wantsWater) {
+    parts.push(food
+      ? `Today's saved food entries so far total ${Math.round(food.calories)} calories, ${Math.round(food.protein)} g protein, ${Math.round(food.carbs)} g carbs and ${Math.round(food.fat)} g fat.`
+      : "No readable food entries are saved for today; that does not mean you haven't eaten.");
+  }
+  if (wantsWater || /\bnutrition\b/.test(q)) {
+    parts.push(water !== null ? `You've logged ${water} cups of water today.` : "No water amount is logged for today.");
+  }
+  parts.push("These are recorded amounts, not a complete intake assessment. Review your nutrition goals and food log in Health; I won't prescribe intake from a workout alone.");
+  return parts.join(" ");
+}
+
 // Deterministic, device-local coaching. No network or metered inference.
 export function localCoachReply(message: string, context: LocalCoachContext): string {
   const q = message.toLowerCase().trim();
@@ -28,9 +97,34 @@ export function localCoachReply(message: string, context: LocalCoachContext): st
     return prior || "Ask me about your exercise, target, form cues or next movement.";
   if (/^\s*(flex[,. ]*)?(why|what do you mean)[?.!\s]*$/.test(q) && prior)
     return "My guidance is based on your current workout, not an assumption about your form. " + (context.cues?.[0] || "Use a controlled range and follow the prescribed target.");
+  // Route explicit nutrition and previous-performance questions before
+  // generic target/weight/rest terms so they use the right domain.
+  if (nutritionIntent.test(q)) return nutritionReply(q, context.nutrition);
+  if (/\b(?:last time|previous (?:session|workout|attempt)|last workout)\b/.test(q)) {
+    const previous = context.previousSet;
+    if (!previous || previous.reps === null || previous.actualLbs === null)
+      return "No comparable previous recorded reps and actual load are available for this set. A programmed target is not proof of performance.";
+    return `On ${previous.day}, set ${previous.set} of ${exercise} recorded ${previous.reps} reps at ${previous.actualLbs} lb actual load. Review your movement permissions and comfort; I have not changed today's target.`;
+  }
+  const combat = context.category === "boxing" || context.category === "kickboxing";
+  const combatQuestion = /\b(?:mma|martial arts|boxing|kickboxing|shadowboxing|shadow boxing|heavy bag|jab|cross|uppercut|hook|rounds?)\b/.test(q);
+  if (combatQuestion) {
+    if (!combat) return "The current exercise is not a boxing or kickboxing drill. Choose a matching session for review in Train, and confirm movement permissions before starting.";
+    if (context.movementAllowed === false)
+      return `${exercise} is selected for review, but your movement permissions do not allow this workout to start. Review the permissions and stay within your cleared movements.`;
+    const summary = `${exercise}${context.totalSets ? `, round ${context.setNumber ?? 1} of ${context.totalSets}` : ""}${nonnegative(context.prescribedSeconds) && context.prescribedSeconds > 0 ? `, ${context.prescribedSeconds} seconds per work interval` : ""}.`;
+    const timer = context.phase === "work" && nonnegative(context.remainingSeconds)
+      ? ` ${context.remainingSeconds} seconds remain in this active interval.`
+      : context.phase === "rest" && nonnegative(context.remainingSeconds)
+        ? ` ${context.remainingSeconds} seconds remain in rest.` : "";
+    return summary + timer + " " + (context.cues?.join(" ") || "Review the displayed drill and move with control.") + " Follow your permitted movements; I cannot verify your form or impact from the drill alone.";
+  }
   if (/how many.*(rep|set)|target|prescri|what.*(rep|set)|which set/.test(q))
     return exercise + ": " + (context.target || "use the target shown") + (context.totalSets ? ". Set " + (context.setNumber ?? 1) + " of " + context.totalSets : "") + ".";
   if (/next|after this/.test(q)) return context.next ? "Next is " + context.next + "." : "This is the final exercise in the selected workout.";
+  if (/\b(?:time left|time remaining|how much time|how long|seconds left)\b/.test(q) &&
+      context.phase === "work" && nonnegative(context.remainingSeconds))
+    return `${context.remainingSeconds} seconds remain in the current work interval.`;
   if (/rest|break|how long|time left/.test(q))
     return context.phase === "rest" && context.remainingSeconds != null ? "You have " + context.remainingSeconds + " seconds of rest left." : "Your programmed rest is " + (context.restSeconds ?? 0) + " seconds. Recover before the next set.";
   if (/too heavy|too light|weight|load|harder|easier|fatigue|tired/.test(q))
@@ -47,9 +141,7 @@ export function localCoachReply(message: string, context: LocalCoachContext): st
       "You've got time. Adjust the load or rest if that's what you need.",
       "Every safe, intentional effort counts. Keep listening to your body.",
     ].find(line => line !== prior && !(context.dialogue ?? []).slice(-6).includes("Flex: " + line)) || "Take a breath and reset. It's okay to take a break.";
-  if (/protein|nutrition|eat|meal|drink|hydration/.test(q))
-    return "Fuel consistently and drink water. For individualized nutrition targets, use your nutrition plan. I cannot calculate a personalized intake from this workout alone.";
   if (/how|technique|form|breath|explain|show|exercise|movement|why/.test(q))
     return exercise + ". " + (context.cues?.join(" ") || "Follow the displayed exercise instructions and move with control.");
-  return "I can answer workout questions locally about technique, sets, reps, rest, load and the next exercise. I cannot answer that question reliably in local mode.";
+  return "I can answer locally about technique, sets, reps, rest, recorded load, the selected combat drill and today's nutrition log. I cannot answer that question reliably in local mode.";
 }
