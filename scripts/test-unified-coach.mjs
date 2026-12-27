@@ -37,7 +37,35 @@ assert.deepEqual(read({getItem:()=>JSON.stringify(waterOnly)},date),{food:null,w
 
 const strength = {exercise:"Cable row",category:"strength",setNumber:2,totalSets:3,weight:"80",target:"10",nutrition,restSeconds:60,
   previousSet:{day:"2026-12-24",set:2,reps:10,actualLbs:65}};
-assert.match(reply("What is my protein target?",strength),/45 g protein/);
+assert.match(reply("What is my protein target?",strength),/No readable saved protein target/);
+assert.doesNotMatch(reply("What is my protein target?",strength),/45 g protein/);
+const withTargets = {...structuredClone(fixture),targets:{trainingCal:2400,restCal:2200,protein:180,carbs:240,fat:70,water:8}};
+const goalStorage = {getItem:()=>JSON.stringify(withTargets)};
+const goalContext = {...strength,nutrition:read(goalStorage,date)};
+assert.match(reply("What is my protein target?",goalContext),/Saved protein target: 180 g/);
+assert.doesNotMatch(reply("What is my protein target?",goalContext),/45 g protein/);
+assert.match(reply("How much protein have I logged?",goalContext),/45 g protein/);
+assert.match(reply("What is my fat goal?",goalContext),/Saved fat target: 70 g/);
+assert.match(reply("What is my water target?",goalContext),/Saved water target: 8 cups/);
+assert.match(reply("What is my calorie target?",goalContext),/training-day calorie target: 2400 calories.*rest-day calorie target: 2200 calories/);
+assert.match(reply("What is my calorie target on a rest day?",goalContext),/rest-day calorie target: 2200 calories/);
+assert.doesNotMatch(reply("What is my calorie target on a rest day?",goalContext),/2400/);
+assert.match(reply("What is my protein target yesterday?",goalContext),/select the saved date/);
+assert.match(reply("What is my nutrition goal?",{...goalContext,nutrition:read(goalStorage,"2026-12-27")}),/180 g/);
+withTargets.nutrition[date].trainingDay=false;
+assert.equal(read(goalStorage,date).trainingDay,false);
+assert.match(reply("What is my calorie target?",{...goalContext,nutrition:read(goalStorage,date)}),/rest-day calorie target: 2200 calories/);
+withTargets.targets.protein=-1;
+assert.equal(read(goalStorage,date).targets.protein,undefined);
+const restrictedStrength={...goalContext,movementAllowed:false,cues:["Drive elbows back."],dialogue:["Flex: Drive elbows back."],camera:{active:true,confidence:1,cue:"Lift higher."}};
+for(const question of ["How do I do this?","How many reps?","What weight should I use?","How does my form look?","Repeat","Why?","Give me encouragement to lift heavier"]){
+  const answer=reply(question,restrictedStrength);
+  assert.match(answer,/do not allow this workout to start/);
+  assert.doesNotMatch(answer,/Drive elbows back|Lift higher|80 pounds/);
+}
+assert.match(reply("Encourage me",restrictedStrength),/recover|rest/i);
+assert.match(reply("How much protein have I logged?",restrictedStrength),/45 g protein/);
+assert.match(reply("What was my previous actual load?",restrictedStrength),/65 lb actual load/);
 assert.match(reply("How many calories did I eat?",strength),/700 calories/);
 assert.match(reply("How much water did I drink?",strength),/3 cups/);
 assert.doesNotMatch(reply("How much water did I drink?",strength),/80 pounds/);
@@ -97,6 +125,8 @@ assert.match(contextBuilder,/movementAllowed: presetAllowed\(\)/);
 assert.match(contextBuilder,/historyReadable && lastStrength && lastSet/);
 assert.match(handler,/if \(safetyHoldRef.current\) return;/);
 assert.match(handler,/marcusQuestionPart\(phrase\)/);
+assert.match(handler,/if \(part && active\(\) && presetAllowed\(\) && !safetyHoldRef.current/);
+assert.match(route,/replyRecording && presetAllowed\(\) &&/);
 assert.equal(saved.get("arm-growth-tracker:v1"),raw);
 console.log("PASS: 35+ assertions covering nutrition data/invalid or absent logs, safe read-only context, actual prior strength, precise MMA timers, permission and symptom holds, existing coaching intents, and route wiring.");
 

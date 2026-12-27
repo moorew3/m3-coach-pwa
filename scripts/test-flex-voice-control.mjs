@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
 const raw=await readFile("src/lib/voice-commands.ts","utf8");
-const source=raw.replace(/^import .*;$/gm,"") + "\nconst FLEX_NAME='Flex'; const isCoachSpeaking=()=>false; const recordedCoachSpeechActive=()=>false; const coachReplySpeechActive=()=>false; const liveFlexSpeaking=()=>false; const useSyncExternalStore=()=>null;";
+const safety=await readFile("src/v2/premium-safety.ts","utf8");
+const source=raw.replace(/^import .*;$/gm,"") + "\n" + safety + "\nconst FLEX_NAME='Flex'; const isCoachSpeaking=()=>false; const recordedCoachSpeechActive=()=>false; const coachReplySpeechActive=()=>false; const liveFlexSpeaking=()=>false; const useSyncExternalStore=()=>null;";
 const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
 const instances=[];
 class Recognition { constructor(){instances.push(this)} start(){} stop(){this.onend?.()} abort(){} say(phrase){this.onresult?.({resultIndex:0,results:[{0:{transcript:phrase},isFinal:true}]})} }
@@ -18,6 +19,11 @@ assert.equal(classify("What is next?").ask,true);
 assert.equal(classify("Say that again").ask,true);
 assert.equal(classify("I need to start dinner"),null);
 assert.equal(classify("I can't breathe").ask,true);
+for (const symptom of ["I have chest pressure","Shortness of breath","My ankle is swelling","I'm injured","My knee is hurting","I can’t breathe","Flex, set weight to 80 pounds, my ankle is swelling"]) {
+  assert.equal(classify(symptom)?.ask,true,symptom);
+  assert.equal(classify(symptom)?.command,null,symptom);
+}
+assert.equal(classify("Flex, I have chest pressure",true).ask,true);
 assert.equal(classify("Flex, 20 kilograms").ask,true);
 assert.equal(classify("I got nine reps").command,"setReps");
 assert.equal(classify("complete set",true),null);
