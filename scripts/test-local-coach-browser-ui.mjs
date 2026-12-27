@@ -215,7 +215,7 @@ try{
   await wait(dateField+'.value==='+JSON.stringify(prior)+' && !'+foodBox+'.disabled && !'+waterBox+'.disabled');
   await click(foodBox);await wait(savedNutrition+'.foodReviewed===true');
   await click(waterBox);await wait(savedNutrition+'.waterReviewed===true');
-  await click('[...document.querySelectorAll("button")].find(b=>b.innerText.trim()==="+1 cup")');
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText.trim().toLowerCase()==="+1 cup")');
   await wait(savedNutrition+'.water===4 && '+savedNutrition+'.waterReviewed===false');
   assert.equal(await ev(foodBox+'.checked'),true);
   await fill("Food name","Synthetic unknown meal");await fill("cal","-25");
