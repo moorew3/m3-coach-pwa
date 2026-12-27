@@ -45,10 +45,39 @@ assert.deepEqual(commands,["start"]);
 assert.equal(replies[1].m.ok,true);
 assert.equal(replies[1].o,origin);
 assert.equal("action" in replies[1].m,false);
-for(let i=0;i<498;i++)await send({data:{type:"sarah-flex-command",version:1,id:"status-"+i,command:"status"}});
+// 24 hours at Sarah's existing eight-second read-only heartbeat cadence.
+for(let i=0;i<10800;i++) {
+  await send({data:{type:"sarah-flex-command",version:1,id:"status-"+i,command:"status"}});
+  assert.equal(replies.at(-1).m.ok,true);
+  assert.equal(replies.at(-1).m.status.actualRepsMeasured,false);
+}
+assert.deepEqual(commands,["start"]);
+// A read-only duplicate is harmless; a previous mutation ID must still be
+// rejected even if presented as a status or another command after polling.
+await send({data:{type:"sarah-flex-command",version:1,id:"status-0",command:"status"}});
+assert.equal(replies.at(-1).m.ok,true);
+const beforeReplay=replies.length;
+await send();
+await send({data:{type:"sarah-flex-command",version:1,id:"one",command:"status"}});
+await send({data:{type:"sarah-flex-command",version:1,id:"one",command:"next"}});
+assert.equal(replies.length,beforeReplay);
+assert.deepEqual(commands,["start"]);
+await send({data:{type:"sarah-flex-command",version:1,id:"post-heartbeat-stop",command:"stop"}});
+assert.equal(replies.at(-1).m.ok,true);
+assert.deepEqual(commands,["start","stop"]);
+// Keep the bounded replay set for 500 mutation IDs (including attempts).
+for(let i=0;i<498;i++)await send({data:{type:"sarah-flex-command",version:1,id:"mutation-"+i,command:"pause"}});
+assert.equal(commands.length,500);
+await send({data:{type:"sarah-flex-command",version:1,id:"after-limit-status",command:"status"}});
+assert.equal(replies.at(-1).m.ok,true);
+assert.equal(commands.length,500);
 await send({data:{type:"sarah-flex-command",version:1,id:"over-limit",command:"stop"}});
 assert.equal(replies.at(-1).m.error,"Reconnect the workout window.");
-assert.equal(commands.length,1);
+assert.equal(commands.length,500);
+const afterLimitReplay=replies.length;
+await send();
+assert.equal(replies.length,afterLimitReplay);
+assert.equal(commands.length,500);
 cleanup();assert.equal(removed,true);
 assert.equal(typeof installSarahWorkoutBridge({opener:null},{}),"function");
 const route=await readFile("src/routes/v2.tsx","utf8");
@@ -56,4 +85,4 @@ assert.match(route,/preview: cardioPreview \|\| isCardioPreviewPage\(\)/);
 assert.match(route,/installSarahWorkoutBridge\(window/);
 assert.match(route,/dispatch\(\{ type: "select-exercise", exerciseIndex: before.index \+ 1 \}\)/);
 assert.match(route,/if \(decision.action === "pause"\) pauseWorkout\(\)/);
-console.log("PASS: V2 Sarah bridge origin/window authentication, duplicate IDs, status privacy, start permissions, preview isolation, safe next/stop and bounded commands.");
+console.log("PASS: V2 Sarah bridge origin/window authentication, duplicate IDs, status privacy, start permissions, preview isolation, safe next/stop, 24h synthetic heartbeat and bounded mutation IDs.");

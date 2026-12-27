@@ -61,12 +61,19 @@ export function installSarahWorkoutBridge(root: Window, player: SarahPlayer) {
         typeof m.id!=="string" || !m.id.length || m.id.length>100 ||
         !COMMANDS.includes(m.command)) return;
     if (seen.has(m.id)) return;
+    // Heartbeats are read-only. Do not exhaust the mutation replay budget just
+    // because the owner has left both browser windows open.
+    if (m.command === "status") {
+      try { send(m.id, {ok:true}); }
+      catch { send(m.id,{ok:false,error:"Workout status could not be confirmed. Check the player."}); }
+      return;
+    }
     if (seen.size>=500) {
       try { owner.postMessage({type:"m3-flex-response",version:1,id:m.id,ok:false,error:"Reconnect the workout window."}, SARAH_WORKOUT_ORIGIN); } catch {}
       return;
     }
     seen.add(m.id);
-    try { send(m.id,m.command==="status"?{ok:true}:await player.command(m.command)); }
+    try { send(m.id,await player.command(m.command)); }
     catch { send(m.id,{ok:false,error:"Workout command could not be confirmed. Check the player."}); }
   };
   root.addEventListener("message",onMessage);
