@@ -16,7 +16,7 @@ import { buildPermittedSession, restoreGoalSession } from "@/v2/adaptive-goal-se
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
 import { localCoachReply, readLocalNutrition, type LocalCoachContext } from "@/v2/local-coach";
-import { createLocalCoachClient, FLEX_LOCAL_ORIGIN } from "@/v2/local-model-client";
+import { createLocalCoachClient, FLEX_LOCAL_ORIGIN, localHealthMessage } from "@/v2/local-model-client";
 import { createCoachQuestionResolver } from "@/v2/local-coach-conversation";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { useCoachSpeaking } from "@/lib/coach-voice";
@@ -273,6 +273,7 @@ function V2Coach() {
   const localPairGeneration = useRef(0);
   const localPairStatus = useRef<"off" | "checking" | "paired" | "unavailable">("off");
   const [localPairLabel, setLocalPairLabel] = useState<"off" | "checking" | "paired" | "unavailable">("off");
+  const [localPairMessage, setLocalPairMessage] = useState<string | null>(null);
   const [localModelUsed, setLocalModelUsed] = useState(false);
   const [modelInterpreted, setModelInterpreted] = useState(false);
   const questionGeneration = useRef(0);
@@ -299,6 +300,7 @@ function V2Coach() {
     cancelCoachQuestion();
     if (localPairInput.current) localPairInput.current.value = "";
     updatePairStatus("off");
+    setLocalPairMessage(null);
   };
   const localModelAllowed = () => hydrated && !cardioPreview && !isCardioPreviewPage() &&
     window.location.origin === FLEX_LOCAL_ORIGIN;
@@ -309,18 +311,25 @@ function V2Coach() {
     if (entry) entry.value = "";
     const attempt = ++localPairGeneration.current;
     cancelCoachQuestion();
-    if (!localClient.pair(key)) { updatePairStatus("unavailable"); return; }
+    setLocalPairMessage(null);
+    if (!localClient.pair(key)) { updatePairStatus("unavailable"); setLocalPairMessage(localHealthMessage("not-paired")); return; }
     updatePairStatus("checking");
-    const reachable = await localClient.health();
+    const status = await localClient.healthDetailed();
     if (attempt !== localPairGeneration.current) return;
-    if (!reachable) localClient.disconnect();
-    updatePairStatus(reachable ? "paired" : "unavailable");
+    if (status !== "connected") localClient.disconnect();
+    updatePairStatus(status === "connected" ? "paired" : "unavailable");
+    setLocalPairMessage(status === "connected" ? null : localHealthMessage(status));
   };
   // State/permission changes invalidate an answer, but timer ticks within the
   // same session phase do not: refresh the context before publishing instead.
   useEffect(() => {
     cancelCoachQuestion();
   }, [workout.id,session.exerciseIndex,session.setIndex,session.phase,session.running,voiceOn,safetyHold]);
+  useEffect(() => {
+    // Never leave a pairing prompt pending when a workout or private preview
+    // begins, a symptom hold is raised, or training options are closed.
+    if (localPairStatus.current === "checking" && (session.running || safetyHold || cardioPreview || !advanced)) disconnectLocalModel();
+  }, [session.running,safetyHold,cardioPreview,advanced]);
   useEffect(() => {
     if (!voiceControl.listening) cancelCoachQuestion();
   }, [voiceControl.listening]);
@@ -1004,10 +1013,18 @@ function V2Coach() {
           if (!reply || !active()) return;
           const line = reply.text;
           setModelInterpreted(reply.via === "interpreted");
-          if (reply.via === "interpreted") setLocalModelUsed(true);
+          if (reply.via === "interpreted") { setLocalModelUsed(true); setLocalPairMessage(null); }
           if (reply.modelUnavailable && localPairStatus.current === "paired") {
-            localClient.disconnect();
-            updatePairStatus("unavailable");
+            // 429/503 are authenticated service responses. Keep the pairing
+            // and deterministic fallback, but never automatically retry.
+            if (reply.modelFailure === "busy" || reply.modelFailure === "model-unavailable") {
+              setLocalModelUsed(false);
+              setLocalPairMessage(reply.modelFailure === "busy" ? "Local model busy. Flex used built-in coaching; ask again when ready." : "Local model unavailable. Flex used built-in coaching; check Ollama before asking again.");
+            } else {
+              localClient.disconnect();
+              updatePairStatus("unavailable");
+              setLocalPairMessage(reply.modelFailure === "pairing-lost" ? localHealthMessage("key-rejected") : localHealthMessage("unreachable"));
+            }
           }
           coachDialogue.current = [
             ...coachDialogue.current,
@@ -1724,9 +1741,11 @@ function V2Coach() {
                 <p className="mt-2 text-xs text-white/65">Pair with your existing M3-FLEX LocalAgent on this computer. Only hard-to-interpret fitness questions are sent to the local model. Flex keeps workout records, permissions and the approved voice in this app.</p>
                 <p role="status" data-testid="flex-local-status" className="mt-2 text-xs font-bold text-cyan-100">
                   {localPairLabel === "paired" ? (localModelUsed ? "Local gateway connected · model responded this session" : "Local gateway connected · model not yet verified") :
-                    localPairLabel === "checking" ? "Checking local gateway…" :
+                    localPairLabel === "checking" ? "Checking local gateway… Respond to the browser’s local-network prompt if it appears." :
                     localPairLabel === "unavailable" ? "Local gateway unavailable. Built-in coaching still works." : "Not connected · built-in coaching active"}
                 </p>
+                {localPairMessage && <p data-testid="flex-local-diagnostic" className="mt-2 text-xs leading-relaxed text-white/75">{localPairMessage}</p>}
+                <p className="mt-2 text-[11px] text-white/55">On the same computer, start your existing LocalAgent gateway, use its one-session key, and choose Pair. Never share the key. If you decline local-network access, built-in coaching remains available.</p>
                 {localPairLabel !== "paired" && <form className="mt-2 flex flex-wrap gap-2" onSubmit={event=>{event.preventDefault();void pairLocalModel();}}>
                   <input ref={localPairInput} type="password" autoComplete="off" spellCheck={false} aria-label="Local gateway pairing key" maxLength={64} className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/15 bg-black/35 px-3 text-xs" placeholder="One-session pairing key"/>
                   <button type="submit" disabled={session.running || safetyHold || localPairLabel === "checking"} className="min-h-11 rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">Pair</button>

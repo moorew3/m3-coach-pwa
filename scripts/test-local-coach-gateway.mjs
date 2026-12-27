@@ -74,3 +74,64 @@ test('browser adapter: opt-in only, literal allowlist, no secret persistence, sa
   client.disconnect();assert.equal((await client.interpret('Another question')).status,'disabled');assert.equal(calls.length,count);
   assert.deepEqual(Object.keys(canonicalQuestions).sort(),INTENTS.filter(i=>i!=='unknown').sort());
 });
+
+test('pairing waits for explicit browser approval; no inference before authenticated health',async()=>{
+  const {createLocalCoachClient}=await import('../src/v2/local-model-client.ts');
+  let requests=0,permissionReads=0;
+  const c=createLocalCoachClient(async(url,opts)=>{
+    requests++;
+    assert.equal(url,'http://127.0.0.1:17884/v1/health');
+    assert.equal(opts.credentials,'omit');assert.equal(opts.cache,'no-store');
+    // Simulate permission taking longer than the previous 3500ms deadline.
+    await new Promise(r=>setTimeout(r,3700));
+    assert.equal(opts.signal.aborted,false);
+    return Response.json({version:1,reachable:true,scope:'read-only-intent',modelVerified:false});
+  },{readPermission:async()=>{permissionReads++;return 'granted';}});
+  assert.equal(await c.healthDetailed(),'not-paired');assert.equal(requests,0);
+  assert.equal(c.pair(token),true);assert.equal((await c.interpret('Where do I place my hands?')).status,'disabled');
+  const checking=c.healthDetailed();assert.equal((await c.interpret('Where do I place my hands?')).status,'disabled');
+  assert.equal(await checking,'connected');assert.equal(requests,1);assert.equal(permissionReads,0);c.disconnect();
+});
+
+test('health reports only evidenced denial, rejects wrong token/protocol, bounds failure and cancellation',async()=>{
+  const {createLocalCoachClient,localHealthMessage}=await import('../src/v2/local-model-client.ts');
+  async function health(fetchImpl,permission='unknown',timeout=200){
+    let calls=0,queries=0;
+    const c=createLocalCoachClient((...x)=>{calls++;return fetchImpl(...x);},{healthTimeoutMs:timeout,readPermission:async()=>{queries++;return permission;}});
+    c.pair(token);const result=await c.healthDetailed();
+    assert.equal((await c.interpret('Where do I place my hands?')).status,'disabled');
+    assert.equal(calls,1);c.disconnect();return {result,queries};
+  }
+  const fail=async()=>{throw new TypeError('Failed to fetch');};
+  assert.deepEqual(await health(fail,'denied'),{result:'permission-denied',queries:1});
+  for(const permission of ['unknown','prompt','granted'])assert.deepEqual(await health(fail,permission),{result:'unreachable',queries:1});
+  assert.deepEqual(await health(async()=>Response.json({error:'pairing-required'},{status:401})),{result:'key-rejected',queries:0});
+  assert.deepEqual(await health(async()=>Response.json({version:99,reachable:true,scope:'read-only-intent'})),{result:'incompatible',queries:0});
+  assert.deepEqual(await health(async()=>new Response('not JSON')),{result:'incompatible',queries:0});
+  assert.deepEqual(await health(()=>new Promise(()=>{}),'unknown',25),{result:'timed-out',queries:0});
+  assert.match(localHealthMessage('permission-denied'),/site permissions/);
+  assert.doesNotMatch(localHealthMessage('unreachable'),/permission is blocked/);
+  let finish;const c=createLocalCoachClient(()=>new Promise(resolve=>finish=resolve));c.pair(token);
+  const old=c.healthDetailed();c.disconnect();c.pair('cd'.repeat(32));assert.equal(await old,'cancelled');
+  finish(Response.json({version:1,reachable:true,scope:'read-only-intent'}));
+  assert.equal((await c.interpret('Where do I place my hands?')).status,'disabled');c.disconnect();
+});
+
+test('authenticated model unavailable or busy preserves pairing; lost connection requires pairing again',async()=>{
+  const {createLocalCoachClient}=await import('../src/v2/local-model-client.ts');
+  let status=429,calls=0;
+  const c=createLocalCoachClient(async url=>{
+    if(url.endsWith('/health'))return Response.json({version:1,reachable:true,scope:'read-only-intent'});
+    calls++;
+    if(status===0)throw new TypeError('gateway stopped');
+    return status===200?Response.json({version:1,modelVerified:true,intent:'technique'}):Response.json({error:'test'},{status});
+  });c.pair(token);assert.equal(await c.healthDetailed(),'connected');
+  assert.deepEqual(await c.interpret('Where do I place my hands?'),{status:'unavailable',reason:'busy'});assert.equal(calls,1);
+  status=503;assert.deepEqual(await c.interpret('Where do I place my hands?'),{status:'unavailable',reason:'model-unavailable'});assert.equal(calls,2);
+  status=200;assert.equal((await c.interpret('Where do I place my hands?')).status,'interpreted');assert.equal(calls,3);
+  status=401;assert.deepEqual(await c.interpret('Where do I place my hands?'),{status:'unavailable',reason:'pairing-lost'});
+  assert.equal((await c.interpret('Where do I place my hands?')).status,'disabled');assert.equal(calls,4);
+  c.pair(token);assert.equal(await c.healthDetailed(),'connected');status=0;
+  assert.deepEqual(await c.interpret('Where do I place my hands?'),{status:'unavailable',reason:'connection-failed'});
+  assert.equal((await c.interpret('Where do I place my hands?')).status,'disabled');assert.equal(calls,5);c.disconnect();
+});

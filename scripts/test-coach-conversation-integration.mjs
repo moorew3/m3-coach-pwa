@@ -58,6 +58,9 @@ test('explicit fallback status, no output-string routing and fail-closed pairing
   const offline=createCoachQuestionResolver({cancel(){},interpret:async()=>({status:'unavailable'})});
   const r=await offline.answer({question:'Where do I place my hands?',readContext:()=>context,allowModel:true,isCurrent:()=>true});
   assert.equal(r.via,'fallback');assert.equal(r.modelUnavailable,true);
+  const busy=createCoachQuestionResolver({cancel(){},interpret:async()=>({status:'unavailable',reason:'busy'})});
+  const transient=await busy.answer({question:'Where do I place my hands?',readContext:()=>context,allowModel:true,isCurrent:()=>true});
+  assert.equal(transient.via,'fallback');assert.equal(transient.modelFailure,'busy');assert.equal(transient.modelUnavailable,true);
   assert.equal(localCoachDecision('How many reps?',context).kind,'grounded');
   assert.equal(localCoachDecision('How should I place my hands?',context).kind,'generic');
   assert.equal(localCoachDecision('Can you give me a quick pep talk?',context).kind,'unsupported');
@@ -80,5 +83,9 @@ test('canonical V2 integration retains permission/symptom and playback boundarie
   assert.match(route,/const pauseWorkout = \(\) => \{\s*cancelCoachQuestion\(\)/);
   assert.match(route,/questionResolver\.cancel\(\);\s*localClient\.disconnect\(\)/);
   assert.match(route,/type="password" autoComplete="off"/);
+  assert.match(route,/await localClient\.healthDetailed\(\)/);
+  assert.match(route,/localPairStatus\.current === "checking" && \(session\.running \|\| safetyHold \|\| cardioPreview \|\| !advanced\)/);
+  assert.match(handler,/reply\.modelFailure === "busy" \|\| reply\.modelFailure === "model-unavailable"/);
+  assert.match(route,/data-testid="flex-local-diagnostic"/);
   assert.doesNotMatch(route,/localStorage\.setItem\([^\n]*(?:localPair|pairing|localClient)/);
 });
