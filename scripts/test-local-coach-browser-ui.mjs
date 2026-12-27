@@ -124,6 +124,32 @@ try{
   await wait('document.querySelector("aside")?.getBoundingClientRect().height>0');
   assert.equal(await ev('!!document.querySelector("[data-testid=flex-local-pairing]")'),false);
   console.log('PASS pairing controls hidden away from exact authorized HTTPS origin.');
+  // Reproduce the owner's actual blocked-rest-day conversation. These are
+  // disposable QA profile values, never the user's movement permissions.
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{
+    localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'restricted',priorities:[],approvedMovements:[]}));
+    localStorage.removeItem('m3-flex:v2:symptom-hold:v1');
+  }catch{}`});
+  await call('Page.navigate',{url:hosted+'/v2'});await wait(ready);
+  await wait('document.body.innerText.includes("This workout is not permitted by your saved movement settings.")');
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Training options")');
+  await wait('!!document.querySelector("[data-testid=flex-local-pairing]")');
+  await click('document.querySelector("[data-testid=flex-local-pairing] summary")');
+  await wait(status+'?.includes("Not connected")');
+  await pair(key);await wait(status+'?.includes("model not yet verified")');
+  await question('Can you give me a quick pep talk?');
+  await wait('!!document.querySelector("[data-testid=flex-local-interpreted]")');
+  await wait(status+'?.includes("model responded")');
+  assert.equal(await count(),1);
+  assert.match(await ev('document.querySelector("[data-testid=flex-conversation-reply]").innerText'),/recover|rest/i);
+  assert.ok(await ev('document.body.innerText.includes("This workout is not permitted by your saved movement settings.")'));
+  await question('Where do I place my hands?');
+  await wait('document.querySelector("[data-testid=flex-conversation-reply]")?.innerText.includes("Where do I place my hands?") && !document.querySelector("[data-testid=flex-local-interpreted]")');
+  assert.equal(await count(),1,'Blocked exercise question must not reach model');
+  assert.equal(await ev('JSON.parse(localStorage.getItem("m3-flex:physique-goal:v1")).clearance'),'restricted');
+  assert.ok(await ev('document.body.innerText.includes("This workout is not permitted by your saved movement settings.")'));
+  console.log('PASS restricted rest-day encouragement uses the paired interpreter; exercise question stays local, clearance unchanged and workout remains blocked.');
+
 } finally {
   socket?.close();
   for(const child of [chrome,server])if(child?.exitCode===null){child.kill();await Promise.race([once(child,'exit'),sleep(2000)]);}

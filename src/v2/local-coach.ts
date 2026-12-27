@@ -159,6 +159,12 @@ export function localCoachReply(message: string, context: LocalCoachContext, onF
       return "The tracking system reports: " + context.camera.cue + " It cannot verify every aspect of your form.";
     return "I cannot reliably see your form right now. " + (context.cues?.join(" ") || "Keep the movement controlled.");
   }
+  if (/motivat|encourag|give up|keep going/.test(q) && context.movementAllowed === false)
+    return [
+      "Taking time to recover is progress, too. Respect your movement limits; there is no need to train today.",
+      "Rest is part of the plan. You can take care of yourself without doing a workout.",
+      "Showing up for yourself matters, even on a rest day. Recovery deserves your patience.",
+    ].find(line => line !== prior && !(context.dialogue ?? []).slice(-6).includes("Flex: " + line)) || "It is okay to rest. Keep respecting your movement limits.";
   if (/motivat|encourag|give up|keep going/.test(q))
     return [
       "You showed up for yourself today. Take it one controlled repetition at a time.",
