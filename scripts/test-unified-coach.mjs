@@ -87,11 +87,14 @@ assert.match(reply("What was my previous actual load?",{...timed,previousSet:{..
 // be supplied after the existing symptom-hold branch, with no new write path.
 const route=await readFile("src/routes/v2.tsx","utf8");
 const handler=route.slice(route.indexOf("setConversationHandler((phrase)"),route.indexOf("const toggleVoice"));
-assert.ok(handler.indexOf("if (safetyConcern(phrase))") < handler.indexOf("readLocalNutrition(window.localStorage)"));
-assert.match(handler,/category: exercise\?\.category/);
-assert.match(handler,/prescribedSeconds: exercise\?\.seconds/);
-assert.match(handler,/movementAllowed: presetAllowed\(\)/);
-assert.match(handler,/historyReadable && lastStrength && lastSet/);
+const contextBuilder=route.slice(route.indexOf("const readContext = (): LocalCoachContext"),route.indexOf("setConversationHandler((phrase)"));
+assert.ok(handler.indexOf("if (safetyConcern(phrase))") < handler.indexOf("const context = readContext()"));
+assert.ok(handler.indexOf("if (safetyConcern(phrase))") < handler.indexOf("questionResolver.answer"));
+assert.match(contextBuilder,/readLocalNutrition\(window.localStorage\)/);
+assert.match(contextBuilder,/category: exercise\?\.category/);
+assert.match(contextBuilder,/prescribedSeconds: exercise\?\.seconds/);
+assert.match(contextBuilder,/movementAllowed: presetAllowed\(\)/);
+assert.match(contextBuilder,/historyReadable && lastStrength && lastSet/);
 assert.match(handler,/if \(safetyHoldRef.current\) return;/);
 assert.match(handler,/marcusQuestionPart\(phrase\)/);
 assert.equal(saved.get("arm-growth-tracker:v1"),raw);

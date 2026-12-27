@@ -93,7 +93,13 @@ function restReply(context: LocalCoachContext): string {
 }
 
 // Deterministic, device-local coaching. No network or metered inference.
-export function localCoachReply(message: string, context: LocalCoachContext): string {
+export type LocalCoachRoute = "grounded" | "generic" | "unsupported";
+export function localCoachDecision(message: string, context: LocalCoachContext): {kind: LocalCoachRoute; text: string} {
+  let kind: LocalCoachRoute = "grounded";
+  const text = localCoachReply(message, context, (fallback) => { kind = fallback; });
+  return {kind, text};
+}
+export function localCoachReply(message: string, context: LocalCoachContext, onFallback?: (kind: Exclude<LocalCoachRoute, "grounded">) => void): string {
   const q = message.toLowerCase().trim();
   const exercise = context.exercise || "this exercise";
   const prior = [...(context.dialogue ?? [])].reverse().find(line => line.startsWith("Flex: "))?.slice(6);
@@ -160,7 +166,10 @@ export function localCoachReply(message: string, context: LocalCoachContext): st
       "You've got time. Adjust the load or rest if that's what you need.",
       "Every safe, intentional effort counts. Keep listening to your body.",
     ].find(line => line !== prior && !(context.dialogue ?? []).slice(-6).includes("Flex: " + line)) || "Take a breath and reset. It's okay to take a break.";
-  if (/how|technique|form|breath|explain|show|exercise|movement|why/.test(q))
+  if (/how|technique|form|breath|explain|show|exercise|movement|why/.test(q)) {
+    onFallback?.("generic");
     return exercise + ". " + (context.cues?.join(" ") || "Follow the displayed exercise instructions and move with control.");
+  }
+  onFallback?.("unsupported");
   return "I can answer locally about technique, sets, reps, rest, recorded load, the selected combat drill and today's nutrition log. I cannot answer that question reliably in local mode.";
 }

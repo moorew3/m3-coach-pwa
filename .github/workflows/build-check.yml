@@ -35,6 +35,9 @@ jobs:
           node scripts/test-balanced-week.mjs
           node scripts/test-unified-coach.mjs
 
+      - name: Owned local AI gateway and conversation cancellation regression
+        run: node --test scripts/test-local-coach-gateway.mjs scripts/test-coach-conversation-integration.mjs
+
       - name: Source-only development compile (not release)
         run: npm run build:dev
 
@@ -45,6 +48,12 @@ jobs:
       - name: Production build
         id: production_build
         run: npm run build
+
+      - name: Optional local AI rendered browser UI and access boundaries
+        run: |
+          export FLEX_QA_BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$FLEX_QA_BROWSER"
+          node scripts/test-local-coach-browser-ui.mjs
 
       - name: Follow-along motion progress and phase clock regression
         run: |

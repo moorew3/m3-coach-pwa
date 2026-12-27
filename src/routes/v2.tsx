@@ -15,7 +15,9 @@ import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY, PHYSIQUE_GOAL_C
 import { buildPermittedSession, restoreGoalSession } from "@/v2/adaptive-goal-session";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
-import { localCoachReply, readLocalNutrition } from "@/v2/local-coach";
+import { localCoachReply, readLocalNutrition, type LocalCoachContext } from "@/v2/local-coach";
+import { createLocalCoachClient, FLEX_LOCAL_ORIGIN, localHealthMessage } from "@/v2/local-model-client";
+import { createCoachQuestionResolver } from "@/v2/local-coach-conversation";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { useCoachSpeaking } from "@/lib/coach-voice";
 import { metricsSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
@@ -128,6 +130,7 @@ function V2Coach() {
   const [historyReadable,setHistoryReadable] = useState(false);
   const lastLogFingerprint = useRef("");
   const resetSession = (next: V2Session["workout"]) => {
+    cancelCoachQuestion();
     runId.current = crypto.randomUUID();
     lastLogFingerprint.current = "";
     setActualWeights({});
@@ -207,6 +210,7 @@ function V2Coach() {
   useEffect(() => {
     const pauseIfPermissionsChanged = (event: Event) => {
       if (event instanceof StorageEvent && event.key !== PHYSIQUE_GOAL_KEY && event.key !== null) return;
+      cancelCoachQuestion();
       if (!presetAllowed()) dispatch({type:"pause"});
     };
     window.addEventListener("storage", pauseIfPermissionsChanged);
@@ -262,6 +266,79 @@ function V2Coach() {
   const coachTalkBusy = useRef(false);
   const [flexThinking, setFlexThinking] = useState(false);
   const coachDialogue = useRef<string[]>([]);
+  // Explicit same-device opt-in; the key is never React state or local storage.
+  const [localClient] = useState(() => createLocalCoachClient());
+  const [questionResolver] = useState(() => createCoachQuestionResolver(localClient));
+  const localPairInput = useRef<HTMLInputElement>(null);
+  const localPairGeneration = useRef(0);
+  const localPairStatus = useRef<"off" | "checking" | "paired" | "unavailable">("off");
+  const [localPairLabel, setLocalPairLabel] = useState<"off" | "checking" | "paired" | "unavailable">("off");
+  const [localPairMessage, setLocalPairMessage] = useState<string | null>(null);
+  const [localModelUsed, setLocalModelUsed] = useState(false);
+  const [modelInterpreted, setModelInterpreted] = useState(false);
+  const questionGeneration = useRef(0);
+  const pendingAnswerAudio = useRef(false);
+  const currentSessionIdentity = useRef("");
+  currentSessionIdentity.current = JSON.stringify([runId.current,workout.id,session.exerciseIndex,session.setIndex,session.phase,session.running,voiceOn]);
+  const readCurrentCoachContext = useRef<(() => LocalCoachContext) | null>(null);
+  const cancelCoachQuestion = () => {
+    questionGeneration.current++;
+    questionResolver.cancel();
+    if (pendingAnswerAudio.current) { pendingAnswerAudio.current = false; stopMarcusTrainer(); }
+    coachTalkBusy.current = false;
+    setFlexThinking(false);
+    setLiveCue(cue => cue === `${FLEX_NAME} is thinking…` ? null : cue);
+  };
+  const updatePairStatus = (status: typeof localPairStatus.current) => {
+    localPairStatus.current = status;
+    setLocalPairLabel(status);
+    if (status !== "paired") setLocalModelUsed(false);
+  };
+  const disconnectLocalModel = () => {
+    localPairGeneration.current++;
+    localClient.disconnect();
+    cancelCoachQuestion();
+    if (localPairInput.current) localPairInput.current.value = "";
+    updatePairStatus("off");
+    setLocalPairMessage(null);
+  };
+  const localModelAllowed = () => hydrated && !cardioPreview && !isCardioPreviewPage() &&
+    window.location.origin === FLEX_LOCAL_ORIGIN;
+  const pairLocalModel = async () => {
+    if (!localModelAllowed() || session.running || safetyHoldRef.current) return;
+    const entry = localPairInput.current;
+    const key = entry?.value ?? "";
+    if (entry) entry.value = "";
+    const attempt = ++localPairGeneration.current;
+    cancelCoachQuestion();
+    setLocalPairMessage(null);
+    if (!localClient.pair(key)) { updatePairStatus("unavailable"); setLocalPairMessage(localHealthMessage("not-paired")); return; }
+    updatePairStatus("checking");
+    const status = await localClient.healthDetailed();
+    if (attempt !== localPairGeneration.current) return;
+    if (status !== "connected") localClient.disconnect();
+    updatePairStatus(status === "connected" ? "paired" : "unavailable");
+    setLocalPairMessage(status === "connected" ? null : localHealthMessage(status));
+  };
+  // State/permission changes invalidate an answer, but timer ticks within the
+  // same session phase do not: refresh the context before publishing instead.
+  useEffect(() => {
+    cancelCoachQuestion();
+  }, [workout.id,session.exerciseIndex,session.setIndex,session.phase,session.running,voiceOn,safetyHold]);
+  useEffect(() => {
+    // Never leave a pairing prompt pending when a workout or private preview
+    // begins, a symptom hold is raised, or training options are closed.
+    if (localPairStatus.current === "checking" && (session.running || safetyHold || cardioPreview || !advanced)) disconnectLocalModel();
+  }, [session.running,safetyHold,cardioPreview,advanced]);
+  useEffect(() => {
+    if (!voiceControl.listening) cancelCoachQuestion();
+  }, [voiceControl.listening]);
+  useEffect(() => () => {
+    questionGeneration.current++;
+    localPairGeneration.current++;
+    questionResolver.cancel();
+    localClient.disconnect();
+  }, [localClient,questionResolver]);
   const liveSpeechPlaying = useCoachSpeaking();
   const recordedSpeechPlaying = useSyncExternalStore(
     subscribeRecordedCoachSpeech,
@@ -698,6 +775,7 @@ function V2Coach() {
   // ignores the coach's own spoken responses. Workout state remains authoritative.
   useEffect(() => {
     setCommandHandler((command, phrase) => {
+      cancelCoachQuestion();
       switch (command) {
         case "start":
         case "resume":
@@ -834,47 +912,14 @@ function V2Coach() {
           setLiveCue("Command heard. Use the workout controls for that action.");
       }
     });
-    setConversationHandler((phrase) => {
-      // A symptom report takes priority over an in-flight answer or cue.
-      if (safetyConcern(phrase)) {
-        safetyHoldRef.current = true;
-        setSafetyHold(true);
-        try { window.localStorage.setItem(SAFETY_HOLD_KEY, "1"); } catch { /* in-memory hold stays active */ }
-        stopMarcusCue();
-        stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusPreview();
-        stopFridayPremiumCue();
-        stopDetailedExerciseSpeech();
-        stopCoachReply();
-        interruptLiveFlex();
-        dispatch({type:"pause"});
-        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-        setFocusMode(false);
-        const advice = localCoachReply(phrase, {});
-        setLastCoachQuestion(phrase);
-        setLastCoachAnswer(advice);
-        setReplyRecording(null);
-        setLiveCue(advice);
-        setFlexThinking(false);
-        return;
-      }
-      if (coachTalkBusy.current) { setLiveCue("Flex is still answering the previous question."); return; }
-
-      // A deliberate conversation turn takes priority over canned coaching.
-      // Stop current Flex audio so he listens instead of talking over the athlete.
-      stopMarcusCue();
-      stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusPreview();
-      stopFridayPremiumCue();
-      stopDetailedExerciseSpeech();
-      stopCoachReply();
-      interruptLiveFlex();
-
+    const readContext = (): LocalCoachContext => {
       const metrics = metricsSnapshot();
       const boxer = exercise?.category === "boxing" ? latestBoxing.current : null;
       const boxerReliable = Boolean(boxer && boxer.confidence >= 0.65);
       const currentResult = exercise ? session.setResults[exercise.id]?.[session.setIndex] : undefined;
       const dialogueBefore = coachDialogue.current.slice(-8);
       const next = session.workout.exercises[session.exerciseIndex + 1];
-      const context = {
+      return {
         workout: session.workout.title,
         exercise: exercise?.name,
         category: exercise?.category,
@@ -902,28 +947,85 @@ function V2Coach() {
           active: Boolean((metrics && metrics.confidence >= 0.55) || boxerReliable),
           confidence: boxerReliable ? boxer!.confidence : metrics?.confidence,
           reps: boxerReliable ? boxer!.leadPunches + boxer!.rearPunches : metrics?.reps,
-          romAvg: metrics?.romAvg,
-          symmetry: metrics?.symmetry,
           cue: boxerReliable ? boxer!.lastCorrection : metrics?.cue,
         },
       };
+    };
+    readCurrentCoachContext.current = readContext;
+    setConversationHandler((phrase) => {
+      // A symptom report takes priority over an in-flight answer or cue.
+      if (safetyConcern(phrase)) {
+        cancelCoachQuestion();
+        setModelInterpreted(false);
+        safetyHoldRef.current = true;
+        setSafetyHold(true);
+        try { window.localStorage.setItem(SAFETY_HOLD_KEY, "1"); } catch { /* in-memory hold stays active */ }
+        stopMarcusCue();
+        stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusPreview();
+        stopFridayPremiumCue();
+        stopDetailedExerciseSpeech();
+        stopCoachReply();
+        interruptLiveFlex();
+        dispatch({type:"pause"});
+        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+        setFocusMode(false);
+        const advice = localCoachReply(phrase, {});
+        setLastCoachQuestion(phrase);
+        setLastCoachAnswer(advice);
+        setReplyRecording(null);
+        setLiveCue(advice);
+        setFlexThinking(false);
+        return;
+      }
+      if (safetyHoldRef.current) return;
+      cancelCoachQuestion(); // a newer explicit question supersedes older inference
+      const turn = questionGeneration.current;
+      const identity = currentSessionIdentity.current;
+      const active = () => turn === questionGeneration.current && identity === currentSessionIdentity.current &&
+        !safetyHoldRef.current;
+
+      // A deliberate conversation turn takes priority over canned coaching.
+      // Stop current Flex audio so he listens instead of talking over the athlete.
+      stopMarcusCue();
+      stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusPreview();
+      stopFridayPremiumCue();
+      stopDetailedExerciseSpeech();
+      stopCoachReply();
+      interruptLiveFlex();
+
+      const context = readContext();
       coachTalkBusy.current = true;
+      setModelInterpreted(false);
       setLastCoachQuestion(phrase);
       setLastCoachAnswer(null);
       setReplyRecording(null);
       setFlexThinking(true);
       setLiveCue(`${FLEX_NAME} is thinking…`);
-      void Promise.resolve(localCoachReply(phrase, context))
+      void questionResolver.answer({
+        question:phrase,
+        readContext:()=>readCurrentCoachContext.current?.() ?? context,
+        allowModel:localPairStatus.current === "paired" && localModelAllowed() && !marcusQuestionPart(phrase),
+        isCurrent:active,
+      })
         .then(async (reply) => {
-          // A late ordinary answer must never replace a symptom hold.
+          // A late ordinary answer must never replace a different session or symptom hold.
           if (safetyHoldRef.current) return;
-          const observed = boxerReliable && boxer
-            ? boxer.lastCorrection ||
-              ("The camera recorded " + boxer.leadPunches + " completed lead-hand cycles and " +
-              boxer.rearPunches + " rear-hand cycles. I cannot verify impact or hidden foot pivot.")
-            : null;
-          const line = reply || observed ||
-            "The conversation service did not answer. Try asking again; workout commands and recorded instructions still work.";
+          if (!reply || !active()) return;
+          const line = reply.text;
+          setModelInterpreted(reply.via === "interpreted");
+          if (reply.via === "interpreted") { setLocalModelUsed(true); setLocalPairMessage(null); }
+          if (reply.modelUnavailable && localPairStatus.current === "paired") {
+            // 429/503 are authenticated service responses. Keep the pairing
+            // and deterministic fallback, but never automatically retry.
+            if (reply.modelFailure === "busy" || reply.modelFailure === "model-unavailable") {
+              setLocalModelUsed(false);
+              setLocalPairMessage(reply.modelFailure === "busy" ? "Local model busy. Flex used built-in coaching; ask again when ready." : "Local model unavailable. Flex used built-in coaching; check Ollama before asking again.");
+            } else {
+              localClient.disconnect();
+              updatePairStatus("unavailable");
+              setLocalPairMessage(reply.modelFailure === "pairing-lost" ? localHealthMessage("key-rejected") : localHealthMessage("unreachable"));
+            }
+          }
           coachDialogue.current = [
             ...coachDialogue.current,
             `Athlete: ${phrase}`,
@@ -936,9 +1038,11 @@ function V2Coach() {
           setFlexThinking(false);
           if (voiceOn) {
             const part = marcusQuestionPart(phrase);
-            if (part && !safetyHoldRef.current && exercise?.motionKey && hasMarcusTrainer(exercise.motionKey)) {
+            if (part && active() && !safetyHoldRef.current && exercise?.motionKey && hasMarcusTrainer(exercise.motionKey)) {
+              pendingAnswerAudio.current = true;
               const started = await playMarcusTrainer(exercise.motionKey, part);
-              if (started && !safetyHoldRef.current) {
+              if (active()) pendingAnswerAudio.current = false;
+              if (started && active() && !safetyHoldRef.current) {
                 setReplyRecording({motionKey: exercise.motionKey, part});
                 setVoiceError(null);
                 return;
@@ -946,11 +1050,17 @@ function V2Coach() {
             }
             // No approved exact recording: show the local answer without
             // switching Flex's voice or generating metered speech.
-            setVoiceError(null);
-
+            if (active()) setVoiceError(null);
           }
         })
+        .catch(() => {
+          if (!active()) return;
+          const line=localCoachReply(phrase,readCurrentCoachContext.current?.() ?? context);
+          setLastCoachAnswer(line);
+          setLiveCue(line);
+        })
         .finally(() => {
+          if (turn !== questionGeneration.current) return;
           coachTalkBusy.current = false;
           setFlexThinking(false);
         });
@@ -963,10 +1073,11 @@ function V2Coach() {
     session.exerciseIndex, session.workout, session.phase,
     session.setIndex, exercise?.id, exercise?.motionKey,
     exercise?.name, exercise?.sets, exercise?.reps, targetWeight, voiceOn, session.phaseSecondsLeft,
-    historyReadable, lastStrength, lastSet,
+    historyReadable, lastStrength, lastSet, session.running, hydrated, cardioPreview,
   ]);
 
   const toggleVoice = async () => {
+    cancelCoachQuestion();
     if (voiceOn) {
       stopCoachReply();
       stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusPreview();
@@ -992,6 +1103,7 @@ function V2Coach() {
   };
 
   const pauseWorkout = () => {
+    cancelCoachQuestion();
     stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusPreview();
     stopCoachReply();
     interruptLiveFlex();
@@ -1001,6 +1113,7 @@ function V2Coach() {
     dispatch({ type: "pause" });
   };
   const toggleWorkout = () => {
+    cancelCoachQuestion();
     if (session.running) { pauseWorkout(); return; }
 
     if (!presetAllowed()) {
@@ -1040,6 +1153,7 @@ function V2Coach() {
       const before = sarahState.current();
       const decision = decideSarahCommand(before, cmd);
       if (!decision.ok || !decision.action) return decision;
+      cancelCoachQuestion();
       if (decision.action === "pause") pauseWorkout();
       else if (decision.action === "start") {
         // Do not request microphone/camera permissions from a cross-window command.
@@ -1216,7 +1330,7 @@ function V2Coach() {
             >
               Replay intro
             </button>
-            <button type="button" aria-expanded={advanced} onClick={() => { if (advanced) stopCamera(); setAdvanced(v => !v); }}
+            <button type="button" aria-expanded={advanced} onClick={() => { if (advanced) { stopCamera(); if (localPairInput.current) localPairInput.current.value = ""; } setAdvanced(v => !v); }}
               className="min-h-11 rounded-xl border border-white/10 px-3 text-xs font-semibold text-white/75">
               {advanced ? "Hide training options" : "Training options"}
             </button>
@@ -1622,6 +1736,22 @@ function V2Coach() {
               <p className="mt-2 text-[11px] text-white/45">
                 Flex speaks using approved Marcus recordings. Unrecorded answers appear as text.
               </p>
+              {advanced && localModelAllowed() && <details className="mt-3 rounded-xl border border-white/10 p-3" data-testid="flex-local-pairing">
+                <summary className="cursor-pointer text-xs font-bold text-white/80">Optional local AI · same computer</summary>
+                <p className="mt-2 text-xs text-white/65">Pair with your existing M3-FLEX LocalAgent on this computer. Only hard-to-interpret fitness questions are sent to the local model. Flex keeps workout records, permissions and the approved voice in this app.</p>
+                <p role="status" data-testid="flex-local-status" className="mt-2 text-xs font-bold text-cyan-100">
+                  {localPairLabel === "paired" ? (localModelUsed ? "Local gateway connected · model responded this session" : "Local gateway connected · model not yet verified") :
+                    localPairLabel === "checking" ? "Checking local gateway… Respond to the browser’s local-network prompt if it appears." :
+                    localPairLabel === "unavailable" ? "Local gateway unavailable. Built-in coaching still works." : "Not connected · built-in coaching active"}
+                </p>
+                {localPairMessage && <p data-testid="flex-local-diagnostic" className="mt-2 text-xs leading-relaxed text-white/75">{localPairMessage}</p>}
+                <p className="mt-2 text-[11px] text-white/55">On the same computer, start your existing LocalAgent gateway, use its one-session key, and choose Pair. Never share the key. If you decline local-network access, built-in coaching remains available.</p>
+                {localPairLabel !== "paired" && <form className="mt-2 flex flex-wrap gap-2" onSubmit={event=>{event.preventDefault();void pairLocalModel();}}>
+                  <input ref={localPairInput} type="password" autoComplete="off" spellCheck={false} aria-label="Local gateway pairing key" maxLength={64} className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/15 bg-black/35 px-3 text-xs" placeholder="One-session pairing key"/>
+                  <button type="submit" disabled={session.running || safetyHold || localPairLabel === "checking"} className="min-h-11 rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">Pair</button>
+                </form>}
+                {(localPairLabel === "paired" || localPairLabel === "checking") && <button type="button" onClick={disconnectLocalModel} className="mt-2 min-h-11 w-full rounded-xl border border-white/15 px-3 text-xs font-bold">Disconnect local AI</button>}
+              </details>}
               {(flexThinking || lastCoachAnswer) && (
                 <div data-testid="flex-conversation-reply" aria-live="polite"
                   className="mt-3 rounded-2xl border border-cyan-300/30 bg-black/55 px-3 py-3">
@@ -1632,6 +1762,7 @@ function V2Coach() {
                   <p className="mt-2 text-sm leading-relaxed text-white/90">
                     {flexThinking ? "Preparing your answer…" : lastCoachAnswer}
                   </p>
+                  {!flexThinking && modelInterpreted && <p data-testid="flex-local-interpreted" className="mt-2 text-xs text-white/60">Question interpreted locally · answer from Flex's recorded context.</p>}
                   {replyRecording && <p data-testid="flex-marcus-reply" className="mt-2 text-xs font-bold text-cyan-200">Approved Marcus recording · {replyRecording.part === "full" ? "full technique" : replyRecording.part}. The written answer is separate from the recording.</p>}
                   {!flexThinking && lastCoachAnswer && voiceOn && replyRecording && (
                     <button type="button" onClick={() => { setVoiceError(null); stopCoachReply(); stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusPreview(); void playMarcusTrainer(replyRecording.motionKey, replyRecording.part).then(started => { if (!started) setVoiceError("Marcus recording could not start. Your written answer is above."); }); }}
@@ -1649,7 +1780,7 @@ function V2Coach() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (voiceControl.listening) stopListening();
+                      if (voiceControl.listening) { cancelCoachQuestion(); stopListening(); }
                       else startListening();
                     }}
                     className={`mt-2 min-h-11 w-full rounded-xl border px-3 text-xs font-black uppercase ${
@@ -1694,10 +1825,10 @@ function V2Coach() {
                 />
                 <button
                   type="submit"
-                  disabled={!flexQuestion.trim() || flexThinking}
+                  disabled={!flexQuestion.trim()}
                   className="min-h-11 rounded-xl bg-cyan-300 px-3 text-xs font-black uppercase text-black disabled:opacity-40"
                 >
-                  {flexThinking ? "Thinking…" : "Ask Flex"}
+                  {flexThinking ? "Ask new question" : "Ask Flex"}
                 </button>
               </form>
               <p className="mt-1 text-[10px] leading-relaxed text-white/35">

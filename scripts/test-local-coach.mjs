@@ -16,7 +16,8 @@ assert.match(reply("say that again",{...c,dialogue:["Flex: Drive elbows down."]}
 assert.match(reply("tell me today's news",c),/cannot answer/);
 assert.doesNotMatch(source,/\bfetch\s*\(/);
 const route=await readFile("src/routes/v2.tsx","utf8");
-assert.match(route,/localCoachReply\(phrase, context\)/);
+assert.match(route,/questionResolver\.answer\(\{/);
+assert.match(route,/readContext:\(\)=>readCurrentCoachContext\.current/);
 assert.doesNotMatch(route,/askLiveCoach\(phrase, context\)/);
 assert.doesNotMatch(route,/speakCoachReplyWhenReady\(line, true\)/);
 assert.match(route,/No approved exact recording/);
