@@ -316,7 +316,7 @@ function V2Coach() {
   const latestCameraEvidence = useRef<CameraEvidence | null>(null);
   const lastCameraCue = useRef<string | null>(null);
   const cameraTrackingKey = JSON.stringify([runId.current, workout.id, session.exerciseIndex, session.setIndex, session.phase, session.running, boxingStance]);
-  const cameraContext = useRef({key:cameraTrackingKey, permitted:()=>false});
+  const cameraContext = useRef<{key: string; permitted: () => boolean}>({key:cameraTrackingKey, permitted:()=>false});
   cameraContext.current = {key:cameraTrackingKey, permitted:()=>session.running && session.phase === "work" && presetAllowed()};
   const readCameraEvidence = () => currentCameraEvidence(latestCameraEvidence.current,
     cameraContext.current.key, cameraFrameSnapshot(), cameraContext.current.permitted(), performance.now());

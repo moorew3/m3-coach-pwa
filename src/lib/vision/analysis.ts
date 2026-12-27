@@ -221,7 +221,7 @@ export class MoveAnalyzer {
     this.conf = seen.length ? Math.min(...seen) : 0;
     const aL = lm && this.conf >= 0.65 ? s.side(lm, false) : null;
     const aR = lm && this.conf >= 0.65 ? s.side(lm, true) : null;
-    if (this.conf < 0.65 || aL === null || aR === null || !Number.isFinite(aL) || !Number.isFinite(aR)) {
+    if (!lm || this.conf < 0.65 || aL === null || aR === null || !Number.isFinite(aL) || !Number.isFinite(aR)) {
       this.conf = 0;
       if (!this.lowSince) this.lowSince = now;
       this.left = {...blankSide(), reps:this.left.reps, romSum:this.left.romSum, lastRom:this.left.lastRom};
