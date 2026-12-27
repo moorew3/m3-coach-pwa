@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Droplets, Plus, Star, Trash2 } from "lucide-react";
 import {
   getNutrition,
-  nutritionTotals,
   removeFavorite,
   saveFavorite,
   setState,
@@ -13,7 +12,7 @@ import {
   useApp,
   type FoodEntry,
 } from "@/lib/store";
-import { nutritionCoachSnapshot } from "@/lib/nutrition-coach";
+import { nutritionCoachSnapshot, reviewFood, foodLogReviewed, waterLogReviewed, previousNutritionDates, validNutritionDate } from "@/lib/nutrition-coach";
 
 export const Route = createFileRoute("/nutrition")({
   head: () => ({
@@ -36,13 +35,13 @@ const num = (v: string) => Number(v) || 0;
 const emptyForm = { name: "", cal: "", protein: "", carbs: "", fat: "" };
 
 function Bar({ label, value, target }: { label: string; value: number; target: number }) {
-  const pct = target ? Math.min(100, (value / target) * 100) : 0;
+  const pct = Number.isFinite(target) && target > 0 ? Math.min(100, Math.max(0, (value / target) * 100)) : 0;
   return (
     <div>
       <div className="flex justify-between text-sm">
         <span className="font-semibold">{label}</span>
         <span className="tabular-nums text-muted-foreground">
-          {Math.round(value)} / {target} · {Math.max(0, Math.round(target - value))} left
+          {Math.round(value)} logged · {target>0 && Number.isFinite(target) ? target+" saved target" : "No saved target"}
         </span>
       </div>
       <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
@@ -54,13 +53,21 @@ function Bar({ label, value, target }: { label: string; value: number; target: n
 
 function Nutrition() {
   const state = useApp();
-  const date = todayKey();
+  const today = todayKey();
+  const [selectedDate,setSelectedDate]=useState<string|null>(null);
+  const date=selectedDate??today;
   const day = getNutrition(state, date);
-  const totals = nutritionTotals(day);
+  const foodReview = reviewFood(day);
+  const totals = foodReview.totals;
   const t = state.targets;
   const calTarget = day.trainingDay ? t.trainingCal : t.restCal;
   const [form, setForm] = useState(emptyForm);
   const [showTargets, setShowTargets] = useState(false);
+  const [formError,setFormError]=useState("");
+  const pickDate=(value:string)=>{
+    if (!validNutritionDate(value) || value>today) return;
+    setSelectedDate(value===today?null:value);setForm(emptyForm);setFormError("");
+  };
   const coach = nutritionCoachSnapshot(state, date);
 
   const addEntry = (entry: FoodEntry, alsoFavorite = false) => {
@@ -72,7 +79,10 @@ function Nutrition() {
   };
 
   const submit = (alsoFavorite: boolean) => {
-    if (!form.name.trim()) return;
+    if (!form.name.trim()) {setFormError("Enter a food name.");return;}
+    const fields=[form.cal,form.protein,form.carbs,form.fat];
+    if (fields.some(v=>v.trim()!=="" && (!/^\d+(?:\.\d+)?$/.test(v.trim()) || !Number.isFinite(Number(v))))) {setFormError("Enter nonnegative numeric values or leave an unknown value blank.");return;}
+    setFormError("");
     addEntry(
       {
         id: "",
@@ -81,6 +91,7 @@ function Nutrition() {
         protein: num(form.protein),
         carbs: num(form.carbs),
         fat: num(form.fat),
+        ...(fields.some(v=>v.trim()==="")?{unknownMacros:true}:{}),
       },
       alsoFavorite,
     );
@@ -93,13 +104,34 @@ function Nutrition() {
   return (
     <main className="px-4 pt-6">
       <h1 className="text-3xl font-bold">Health</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Today · {date}</p>
+      <p className="mt-1 text-sm text-muted-foreground">Nutrition, hydration and activity</p>
       <div className="mt-4 grid grid-cols-2 gap-2">
         <Link to="/progress" className="tap-target rounded-xl bg-elevated p-3 text-center text-sm font-semibold">Measurements &amp; photos</Link>
         <Link to="/v2" className="tap-target rounded-xl bg-elevated p-3 text-center text-sm font-semibold">Goals &amp; movement permissions</Link>
       </div>
       <details className="surface-card mt-4 rounded-2xl p-4"><summary className="cursor-pointer font-bold">Activity &amp; device data</summary><HealthPanel /></details>
       <h2 className="mt-6 text-xl font-bold">Nutrition &amp; hydration</h2>
+      <section className="surface-card mt-3 space-y-3 rounded-2xl p-4" data-testid="nutrition-date-review">
+        <div className="flex items-center justify-between gap-3">
+          <label className="min-w-0 flex-1 text-sm font-semibold">Saved log date
+            <input type="date" aria-label="Nutrition log date" value={date} max={today} onChange={e=>pickDate(e.target.value)} className="tap-target mt-1 w-full rounded-xl border border-input bg-elevated px-3 text-sm"/>
+          </label>
+          <button type="button" onClick={()=>pickDate(today)} className="tap-target mt-5 rounded-xl bg-elevated px-3 text-sm font-bold">Current log</button>
+        </div>
+        <p className="text-xs text-muted-foreground">Dates follow the existing saved nutrition calendar (UTC). Older entries stay on their original dates.</p>
+        <div className="space-y-1">
+          <h3 className="text-xs font-bold uppercase tracking-wide">Previous 7 calendar days</h3>
+          {previousNutritionDates(today).map(d=>{
+            const old=state.nutrition[d];
+            const review=old?reviewFood(old):null;
+            const foodLabel=old && foodLogReviewed(old) ? "Food reviewed" : review?.entries ? "Food partial" : "No food logged";
+            const waterLabel=old && waterLogReviewed(old) ? "Water reviewed" : old && old.water>0 ? "Water partial" : "No water logged";
+            return <button key={d} type="button" aria-pressed={date===d} onClick={()=>pickDate(d)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg bg-elevated px-3 text-left text-xs">
+              <span className="font-semibold">{d}</span><span className="text-right text-muted-foreground">{foodLabel} · {waterLabel}</span>
+            </button>;
+          })}
+        </div>
+      </section>
 
       <section
         data-testid="nutrition-coach"
@@ -111,7 +143,7 @@ function Nutrition() {
         <h2 className="mt-1 text-lg font-bold">{coach.headline}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{coach.detail}</p>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          Based only on what you logged. Today&apos;s totals are treated as incomplete until the day is over.
+          Based only on your saved records. Partial logs are not treated as complete intake.
         </p>
       </section>
 
@@ -133,6 +165,7 @@ function Nutrition() {
             {day.trainingDay ? "Training" : "Rest"}
           </span>
         </button>
+        {foodReview.incomplete && <p role="status" className="text-xs text-muted-foreground">Some food values were left blank. The totals below include known values only.</p>}
         <Bar label="Calories" value={totals.cal} target={calTarget} />
         <Bar label="Protein (g)" value={totals.protein} target={t.protein} />
         <Bar label="Carbs (g)" value={totals.carbs} target={t.carbs} />
@@ -144,7 +177,7 @@ function Nutrition() {
           <Droplets className="size-5 text-accent" aria-hidden /> Water
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {day.water} of {t.water} cups (8 oz each)
+          {day.water} cups logged · {t.water} saved target (8 oz each)
         </p>
         <div className="mt-3 grid grid-cols-3 gap-2">
           <button
@@ -195,7 +228,7 @@ function Nutrition() {
                 >
                   <span className="truncate">{f.name}</span>
                   <span className="ml-2 shrink-0 text-xs text-muted-foreground">
-                    {f.cal} kcal · {f.protein}p
+                    {f.unknownMacros ? "Incomplete values" : `${f.cal} kcal · ${f.protein}p`}
                   </span>
                 </button>
                 <button
@@ -213,7 +246,8 @@ function Nutrition() {
       )}
 
       <section className="surface-card mt-5 rounded-2xl p-4">
-        <h2 className="text-lg font-bold uppercase">Add food</h2>
+        <h2 className="text-lg font-bold uppercase">Add food · {date}</h2>
+        <p className="mt-1 text-xs text-muted-foreground">Leave unknown nutrition values blank; enter zero only when known. An incomplete entry won't count as a reviewed food day.</p>
         <input
           placeholder="Food name"
           aria-label="Food name"
@@ -234,6 +268,7 @@ function Nutrition() {
             />
           ))}
         </div>
+        {formError && <p role="alert" className="mt-2 text-sm text-accent">{formError}</p>}
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -253,7 +288,7 @@ function Nutrition() {
       </section>
 
       <section className="surface-card mt-5 rounded-2xl p-4">
-        <h2 className="text-lg font-bold uppercase">Today's food</h2>
+        <h2 className="text-lg font-bold uppercase">Food entries · {date}</h2>
         {day.entries.length === 0 && (
           <p className="mt-2 text-sm text-muted-foreground">Nothing logged yet.</p>
         )}
@@ -263,7 +298,7 @@ function Nutrition() {
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{e.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {e.cal} kcal · {e.protein}p / {e.carbs}c / {e.fat}f
+                  {e.unknownMacros ? "Incomplete nutrition values" : `${e.cal} kcal · ${e.protein}p / ${e.carbs}c / ${e.fat}f`}
                 </p>
               </div>
               <button
@@ -282,6 +317,22 @@ function Nutrition() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="surface-card mt-5 space-y-3 rounded-2xl p-4" data-testid="nutrition-log-review">
+        <h2 className="text-lg font-bold">Review this log</h2>
+        <p className="text-xs text-muted-foreground">Only mark a past log reviewed when you have checked the whole day's records. You can reopen it, and changes to food or water automatically reopen that part of the review.</p>
+        {date===today && <p className="text-xs text-muted-foreground">The current date is still in progress. Review it after the day ends.</p>}
+        <label className="flex min-h-11 items-center gap-3 rounded-xl bg-elevated p-3 text-sm">
+          <input type="checkbox" aria-label="Food log reviewed" checked={foodLogReviewed(day)} disabled={date>=today || !foodReview.canReview} onChange={e=>updateNutrition(date,n=>({...n,foodReviewed:e.target.checked}))} className="size-5"/>
+          I checked all food entries and nutrition values for this date
+        </label>
+        {!foodReview.canReview && <p className="text-xs text-muted-foreground">A reviewed food log needs at least one entry, known values for every entry, and a positive recorded calorie total. To complete an incomplete entry, remove it and add it again with the known values.</p>}
+        <label className="flex min-h-11 items-center gap-3 rounded-xl bg-elevated p-3 text-sm">
+          <input type="checkbox" aria-label="Water log reviewed" checked={waterLogReviewed(day)} disabled={date>=today || !(Number.isFinite(day.water)&&day.water>0)} onChange={e=>updateNutrition(date,n=>({...n,waterReviewed:e.target.checked}))} className="size-5"/>
+          I checked all recorded water cups for this date
+        </label>
+        <p className="text-xs text-muted-foreground">Review status is about the accuracy of your records, not medical readiness or nutrition adequacy.</p>
       </section>
 
       <section className="surface-card mt-5 rounded-2xl p-4">

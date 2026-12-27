@@ -99,3 +99,58 @@ assert.match(handler,/if \(safetyHoldRef.current\) return;/);
 assert.match(handler,/marcusQuestionPart\(phrase\)/);
 assert.equal(saved.get("arm-growth-tracker:v1"),raw);
 console.log("PASS: 35+ assertions covering nutrition data/invalid or absent logs, safe read-only context, actual prior strength, precise MMA timers, permission and symptom holds, existing coaching intents, and route wiring.");
+
+// Separate the reviewed food/water evidence from partial and missing days.
+const nutritionReviewSource=await readFile("src/lib/nutrition-coach.ts","utf8");
+const {nutritionCoachSnapshot:snapshot,reviewFood,invalidateNutritionReviews,previousNutritionDates,validNutritionDate,foodLogReviewed,waterLogReviewed}=await import("data:text/javascript;base64,"+Buffer.from(stripTypeScriptTypes(nutritionReviewSource)).toString("base64"));
+const day=(patch={})=>({entries:[],water:0,bodyweight:"",trainingDay:true,...patch});
+const entry=(patch={})=>({id:"food",name:"Synthetic food",cal:1200,protein:80,carbs:100,fat:40,...patch});
+const asOf="2026-12-27";
+const reviewState={targets:{trainingCal:2400,restCal:2200,protein:180,carbs:240,fat:70,water:8},settings:{units:"lb"},nutrition:{
+  [asOf]:day({entries:[entry({cal:1,protein:1})],foodReviewed:true,waterReviewed:true,water:1}),
+  "2026-12-26":day({bodyweight:"200"}),
+  "2026-12-25":day({water:4,waterReviewed:true}),
+  "2026-12-24":day({entries:[entry({unknownMacros:true})],foodReviewed:true}),
+  "2026-12-23":day({entries:[entry()],foodReviewed:true}),
+  "2026-12-22":day({entries:[entry()],foodReviewed:true}),
+  "2026-12-20":day({entries:[entry()],foodReviewed:false}),
+  "2026-12-19":day({entries:[entry()],foodReviewed:true,waterReviewed:true,water:1}),
+  "2026-12-28":day({entries:[entry()],foodReviewed:true}),
+}};
+const original=JSON.stringify(reviewState);
+const partial=snapshot(reviewState,asOf);
+assert.equal(partial.recent.foodReviewedDays,2);
+assert.equal(partial.recent.waterReviewedDays,1);
+assert.equal(partial.recent.avgCaloriePct,.5);
+assert.equal(partial.recent.avgWaterPct,.5);
+assert.equal(partial.concern,false);
+assert.equal(JSON.stringify(reviewState),original);
+const reviewed={...reviewState,nutrition:{...reviewState.nutrition,"2026-12-20":day({entries:[entry()],foodReviewed:true})}};
+const complete=snapshot(reviewed,asOf);
+assert.equal(complete.recent.foodReviewedDays,3);
+assert.equal(complete.concern,true);
+assert.match(complete.headline,/Reviewed food logs/);
+assert.doesNotMatch(complete.detail,/you are undernourished|you are dehydrated/i);
+assert.equal(snapshot({...reviewed,targets:{...reviewed.targets,trainingCal:0,protein:0}},asOf).concern,false);
+assert.equal(foodLogReviewed(day({foodReviewed:true,entries:[]})),false);
+assert.equal(foodLogReviewed(day({foodReviewed:true,entries:[entry({cal:0})]})),false);
+assert.equal(foodLogReviewed(day({foodReviewed:true,entries:[entry({protein:-1})]})),false);
+assert.equal(waterLogReviewed(day({waterReviewed:true,water:0})),false);
+assert.equal(reviewFood(day({entries:[entry({unknownMacros:true})]})).canReview,false);
+const previous=day({entries:[entry()],foodReviewed:true,waterReviewed:true,water:8});
+assert.equal(invalidateNutritionReviews(previous,{...previous,water:7}).waterReviewed,false);
+assert.equal(invalidateNutritionReviews(previous,{...previous,water:7}).foodReviewed,true);
+assert.equal(invalidateNutritionReviews(previous,{...previous,entries:[...previous.entries,entry()]}).foodReviewed,false);
+assert.equal(invalidateNutritionReviews(previous,{...previous,entries:[...previous.entries,entry()]}).waterReviewed,true);
+assert.equal(invalidateNutritionReviews(previous,{...previous,bodyweight:"190"}).foodReviewed,true);
+assert.equal(invalidateNutritionReviews(previous,{...previous,foodReviewed:false}).foodReviewed,false);
+assert.deepEqual(previousNutritionDates("2027-01-02",3),["2027-01-01","2026-12-31","2026-12-30"]);
+assert.equal(validNutritionDate("2026-02-30"),false);
+assert.deepEqual(previousNutritionDates("invalid"),[]);
+const missing=structuredClone(fixture);missing.nutrition[date].entries[0].unknownMacros=true;
+const incomplete=read({getItem:()=>JSON.stringify(missing)},date);
+assert.deepEqual(incomplete,{food:null,water:3,foodIncomplete:true});
+assert.match(reply("Nutrition update",{nutrition:incomplete}),/missing for today/);
+assert.match(reply("How many calories did I eat yesterday?",strength),/select the saved date/);
+assert.doesNotMatch(reply("How many calories did I eat yesterday?",strength),/700 calories/);
+console.log("PASS nutrition review: actual calendar window, no today/old/future or partial logs in reviewed patterns, independent food and water, invalid and unknown entries, changed-log invalidation, no false historic reply and no storage mutations.");
