@@ -166,7 +166,8 @@ try {
       assert.ok(await ev("document.documentElement.scrollWidth<=window.innerWidth+1"),"Display overflow: "+display);
     }
     // Anonymous synthetic local WAV only. No user's music is uploaded or accessed.
-    await ev(`(()=>{const rate=8000,n=rate*60,b=new ArrayBuffer(44+n*2),v=new DataView(b);const word=(p,s)=>[...s].forEach((c,i)=>v.setUint8(p+i,c.charCodeAt(0)));word(0,'RIFF');v.setUint32(4,36+n*2,true);word(8,'WAVE');word(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);word(36,'data');v.setUint32(40,n*2,true);for(let i=0;i<n;i++)v.setInt16(44+i*2,Math.round(Math.sin(i*2*Math.PI*220/rate)*64),true);const dt=new DataTransfer();dt.items.add(new File([b],'QA-only.wav',{type:'audio/wav'}));const input=document.querySelector('[aria-label="Choose local music files"]');input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    // 240 s avoids its end/restart boundary during the 12-clip and up-to-90 s reminder test.
+    await ev(`(()=>{const rate=8000,n=rate*240,b=new ArrayBuffer(44+n*2),v=new DataView(b);const word=(p,s)=>[...s].forEach((c,i)=>v.setUint8(p+i,c.charCodeAt(0)));word(0,'RIFF');v.setUint32(4,36+n*2,true);word(8,'WAVE');word(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);word(36,'data');v.setUint32(40,n*2,true);for(let i=0;i<n;i++)v.setInt16(44+i*2,Math.round(Math.sin(i*2*Math.PI*220/rate)*64),true);const dt=new DataTransfer();dt.items.add(new File([b],'QA-only.wav',{type:'audio/wav'}));const input=document.querySelector('[aria-label="Choose local music files"]');input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
     await wait("!!document.querySelector('[aria-label=\"Play music\"]')");
     await ev("document.querySelector('[aria-label=\"Play music\"]').click();true");
     await wait("document.querySelector('[data-testid=flex-music-track]').currentTime>0.1 && !document.querySelector('[data-testid=flex-music-track]').paused");
@@ -229,9 +230,11 @@ try {
     for(const type of ["mousePressed","mouseReleased"])await call("Input.dispatchMouseEvent",{type,...directPoint,button:"left",clickCount:1});
     await wait("window.__nativeVoiceElements.some(a=>a.src.endsWith('/hammerCurl.mp3')&&!a.paused&&a.currentTime>0.1&&a.volume===1&&!a.muted)",30000);
     await wait("document.querySelector('[data-testid=flex-music]').dataset.ducked==='true'");
-    const nativeMusic=await ev("document.querySelector('[data-testid=flex-music-track]').currentTime");
+    const readMusic=()=>ev("(()=>{const a=document.querySelector('[data-testid=flex-music-track]');return {time:a.currentTime,duration:a.duration,paused:a.paused,ended:a.ended,src:a.src}})()");
+    const nativeMusic=await readMusic();
     await sleep(700);
-    assert.ok(await ev("document.querySelector('[data-testid=flex-music-track]').currentTime>"+(nativeMusic+.25)));
+    const afterNativeMusic=await readMusic();
+    assert.ok(!nativeMusic.paused && !afterNativeMusic.paused && !afterNativeMusic.ended && afterNativeMusic.src===nativeMusic.src && afterNativeMusic.time>nativeMusic.time+.25, 'Music did not advance during native Marcus replay: '+JSON.stringify({before:nativeMusic,after:afterNativeMusic}));
     await ev("document.querySelector('[aria-label=\"Mute coach\"]').click();true");
     await wait("window.__nativeVoiceElements.every(a=>a.paused) && document.querySelector('[data-testid=flex-music]').dataset.ducked==='false'");
     console.log("PASS native approved replay: real media element advances with music ducking and stops on mute.");
