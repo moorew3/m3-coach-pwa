@@ -49,6 +49,12 @@ jobs:
         id: production_build
         run: npm run build
 
+      - name: Optional local AI rendered browser UI and access boundaries
+        run: |
+          export FLEX_QA_BROWSER="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$FLEX_QA_BROWSER"
+          node scripts/test-local-coach-browser-ui.mjs
+
       - name: Follow-along motion progress and phase clock regression
         run: |
           node scripts/test-motion-progress-gate.mjs

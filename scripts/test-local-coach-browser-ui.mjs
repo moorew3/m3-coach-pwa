@@ -1,0 +1,131 @@
+// Candidate UI acceptance only: disposable browser, isolated production build,
+// synthetic local gateway responses. Never connects to the live hosted site,
+// real LocalAgent, user's browser, actual workout records or AI model.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {once} from 'node:events';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const preview='http://127.0.0.1:18769';
+const hosted='https://m3-coach-v2-visual-production.up.railway.app';
+const profile=await mkdtemp(join(tmpdir(),'flex-local-ui-'));
+const browser=process.env.FLEX_QA_BROWSER||'chromium';
+const key='ab'.repeat(32), wrong='00'.repeat(32);
+let server,chrome,socket;
+try{
+  assert.equal(await fetch(preview).then(()=>true).catch(()=>false),false,'Preview port in use');
+  server=spawn(process.execPath,['.output/server/index.mjs'],{env:{...process.env,PORT:'18769',HOST:'127.0.0.1'},stdio:'ignore'});
+  for(let i=0;i<80;i++){if((await fetch(preview+'/v2').catch(()=>null))?.ok)break;if(i===79)throw Error('Preview failed');await sleep(250);}
+  chrome=spawn(browser,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+  let port;
+  for(let i=0;i<80&&!port;i++){const s=await readFile(join(profile,'DevToolsActivePort'),'utf8').catch(()=>null);if(s)port=s.split('\n')[0];else await sleep(250);}
+  assert.ok(port,'Disposable Chromium did not start');
+  const pages=await fetch('http://127.0.0.1:'+port+'/json/list').then(r=>r.json());
+  socket=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);
+  await new Promise((r,j)=>{socket.onopen=r;socket.onerror=j});
+  let id=0; const pending=new Map(), routeErrors=[];
+  const call=(method,params={})=>new Promise((resolve,reject)=>{
+    const n=++id,t=setTimeout(()=>{pending.delete(n);reject(Error('CDP timeout: '+method))},20000);
+    pending.set(n,m=>{clearTimeout(t);if(m.error)reject(Error(JSON.stringify(m.error)));else resolve(m.result)});
+    socket.send(JSON.stringify({id:n,method,params}));
+  });
+  // Fulfil every HTTP(S) browser request with the owned isolated preview or
+  // a failure. Never send a request to the actual production domain. No
+  // Chrome permission override, unsafe launch flag or production config change.
+  const route=async ({requestId,request,resourceType})=>{
+    const u=new URL(request.url);
+    if(![hosted,preview].includes(u.origin)||request.method!=='GET'||['Media','Image'].includes(resourceType)||u.pathname.startsWith('/api/public/exercise-video')||u.pathname.startsWith('/media/')){
+      await call('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'});return;
+    }
+    const result=await fetch(preview+u.pathname+u.search,{redirect:'manual'});
+    const headers=[...result.headers].filter(([n])=>!['content-length','content-encoding','transfer-encoding','connection','set-cookie'].includes(n.toLowerCase())).map(([name,value])=>({name,value}));
+    await call('Fetch.fulfillRequest',{requestId,responseCode:result.status,responseHeaders:headers,body:Buffer.from(await result.arrayBuffer()).toString('base64')});
+  };
+  socket.onmessage=e=>{
+    const m=JSON.parse(e.data);
+    if(m.method==='Fetch.requestPaused')route(m.params).catch(async e=>{routeErrors.push(String(e.message));await call('Fetch.failRequest',{requestId:m.params.requestId,errorReason:'Failed'}).catch(()=>{})});
+    if(pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id)}
+  };
+  const ev=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error('Browser evaluation failed: '+r.exceptionDetails.text);return r.result.value;};
+  const wait=async (expression,ms=18000)=>{for(let i=0;i<ms/100;i++){if(await ev(expression).catch(()=>false))return;await sleep(100);}throw Error('Timed out: '+expression+'; routing errors '+JSON.stringify(routeErrors.slice(0,3)));};
+  const click=async expression=>ev('('+expression+').click();true');
+  const status='document.querySelector("[data-testid=flex-local-status]")?.innerText';
+  const diag='document.querySelector("[data-testid=flex-local-diagnostic]")?.innerText';
+  const count=()=>ev('window.__fixture.calls.filter(x=>x.url.endsWith("/intent")).length');
+  const total=()=>ev('window.__fixture.calls.length');
+  const fill=async (label,value)=>ev(`(()=>{const el=document.querySelector(${JSON.stringify('[aria-label="'+label+'"]')});if(!el)throw Error('Missing field');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
+  const submit=async label=>click('document.querySelector('+JSON.stringify('[aria-label="'+label+'"]')+').closest("form").querySelector("button[type=submit]")');
+  const pair=async k=>{await fill('Local gateway pairing key',k);await submit('Local gateway pairing key');};
+  const question=async q=>{await fill('Ask Flex',q);await wait('!document.querySelector(\'[aria-label="Ask Flex"]\').closest("form").querySelector("button").disabled');await submit('Ask Flex');};
+  await call('Page.enable');
+  await call('Fetch.enable',{patterns:[{urlPattern:'http*',requestStage:'Request'}]});
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{
+    sessionStorage.setItem('m3-v2-entrance-seen','1');
+    localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
+    const fixture=window.__fixture={calls:[],health:'ok',intent:'ok',aborts:0};
+    const native=window.fetch.bind(window);
+    window.fetch=async (input,opts={})=>{
+      const url=typeof input==='string'?input:input.url;
+      if(!url.startsWith('http://127.0.0.1:17884/'))return native(input,opts);
+      const key=new Headers(opts.headers).get('Authorization');
+      fixture.calls.push({url,method:opts.method||'GET',body:opts.body||null,authorized:key==='Bearer '+${JSON.stringify(key)},credentials:opts.credentials,cache:opts.cache});
+      const type=url.endsWith('/health')?'health':'intent';
+      const mode=fixture[type];
+      if(mode==='stall')return new Promise((resolve,reject)=>{opts.signal.addEventListener('abort',()=>{fixture.aborts++;reject(new DOMException('Cancelled','AbortError'))},{once:true});});
+      if(key!=='Bearer '+${JSON.stringify(key)}||mode==='auth')return new Response('{}',{status:401});
+      if(mode==='busy')return new Response('{}',{status:429});
+      if(mode==='offline')return new Response('{}',{status:503});
+      if(type==='health')return Response.json({version:1,reachable:true,scope:'read-only-intent'});
+      return Response.json({version:1,modelVerified:true,intent:'encouragement',text:'RAW_MODEL_CANARY_NEVER_DISPLAY'});
+    };
+  }catch{}`});
+  await call('Page.navigate',{url:hosted+'/v2'});
+  const ready='document.body.innerText.includes("FLEX COACH MIRROR") && !!localStorage.getItem("m3-coach-v2-local-session-v1")';
+  await wait(ready); assert.equal(await ev('location.origin'),hosted);
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Training options")');
+  await wait('!!document.querySelector("[data-testid=flex-local-pairing]")');
+  await click('document.querySelector("[data-testid=flex-local-pairing] summary")');
+  await wait(status+'?.includes("Not connected")');
+  assert.equal(await total(),0,'Must not auto-pair');
+  // Select the reviewed low-impact pull workout for the synthetic cleared profile.
+  await ev(`(()=>{const s=document.querySelector('[aria-label="Choose workout"]');s.value='low-impact-pull';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await wait('JSON.parse(localStorage.getItem("m3-coach-v2-local-session-v1")).workoutId==="low-impact-pull"');
+  // Bad format, wrong key, cancellation and no request prior to confirmation.
+  await pair('invalid');await wait(diag+'?.includes("64-character")');assert.equal(await total(),0);
+  await pair(wrong);await wait(diag+'?.includes("key rejected")');assert.equal(await total(),1);
+  await ev('window.__fixture.health="stall";true');await pair(key);await wait(status+'?.includes("Checking")');await wait('window.__fixture.calls.length===2');
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Disconnect local AI")');
+  await wait(status+'?.includes("Not connected")');await wait('window.__fixture.aborts===1');
+  assert.equal(await count(),0);
+  await ev('window.__fixture.health="ok";true');await pair(key);await wait(status+'?.includes("model not yet verified")');
+  assert.equal(await ev('document.querySelector(\'[aria-label="Local gateway pairing key"]\')===null'),true);
+  await question('How many reps and sets?');await wait('document.querySelector("[data-testid=flex-conversation-reply]")?.innerText.toLowerCase().includes("flex · answer")');assert.equal(await count(),0);
+  await question('Can you give me a quick pep talk?');await wait('!!document.querySelector("[data-testid=flex-local-interpreted]")');await wait(status+'?.includes("model responded")');
+  assert.equal(await count(),1);
+  assert.equal(await ev('document.body.innerText.includes("RAW_MODEL_CANARY_NEVER_DISPLAY")'),false);
+  assert.deepEqual(await ev('JSON.parse(window.__fixture.calls.find(x=>x.url.endsWith("/intent")).body)'),{question:'Can you give me a quick pep talk?'});
+  await ev('window.__fixture.intent="busy";true');await question('Can you give me a different pep talk?');await wait(diag+'?.includes("Local model busy")');assert.ok((await ev(status)).includes('connected'));
+  await ev('window.__fixture.intent="auth";true');await question('Can you give me another pep talk?');await wait(diag+'?.includes("key rejected")');await wait(status+'?.includes("unavailable")');
+  await ev('window.__fixture.intent="ok";true');await pair(key);await wait(status+'?.includes("model not yet verified")');
+  // A safety report cancels a pending ordinary response and never sends symptoms.
+  await ev('window.__fixture.intent="stall";true');const before=await count();await question('Can you give me a quick pep talk?');await wait('window.__fixture.calls.filter(x=>x.url.endsWith("/intent")).length==='+String(before+1));
+  await question('I have chest pain');await wait('document.body.innerText.includes("Workout paused for safety")');
+  assert.equal(await count(),before+1);await wait('window.__fixture.aborts===2');
+  assert.ok(await ev('document.body.innerText.includes("seek emergency medical help")'));
+  assert.ok(await ev('Object.entries(localStorage).concat(Object.entries(sessionStorage)).every(([k,v])=>!String(v).includes('+JSON.stringify(key)+'))'));
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Disconnect local AI")');await wait(status+'?.includes("Not connected")');
+  console.log('PASS candidate rendered UI: no automatic pairing, bad format/key, cancellation, authenticated pairing, direct and interpreted questions, no raw model output or private context, busy fallback, auth loss, symptom hold and abort, memory-only key, disconnect.');
+  // Off-origin build must not expose pairing controls.
+  // Still use the intercepted browser; route the local preview through CDP too.
+  await call('Page.navigate',{url:preview+'/v2'});await wait(ready);
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Training options")');
+  await wait('document.querySelector("aside")?.getBoundingClientRect().height>0');
+  assert.equal(await ev('!!document.querySelector("[data-testid=flex-local-pairing]")'),false);
+  console.log('PASS pairing controls hidden away from exact authorized HTTPS origin.');
+} finally {
+  socket?.close();
+  for(const child of [chrome,server])if(child?.exitCode===null){child.kill();await Promise.race([once(child,'exit'),sleep(2000)]);}
+  await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:500});
+}
