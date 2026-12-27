@@ -4,7 +4,7 @@ import {once} from 'node:events';
 import {readFile} from 'node:fs/promises';
 import {createGateway,ORIGIN} from './local-coach-gateway.mjs';
 import {createLocalCoachClient,canonicalQuestions} from '../src/v2/local-model-client.ts';
-import {createCoachQuestionResolver,eligibleLocalQuestion} from '../src/v2/local-coach-conversation.ts';
+import {createCoachQuestionResolver,eligibleLocalQuestion,standaloneEncouragement} from '../src/v2/local-coach-conversation.ts';
 import {localCoachDecision} from '../src/v2/local-coach.ts';
 
 const token='cd'.repeat(32);
@@ -88,4 +88,34 @@ test('canonical V2 integration retains permission/symptom and playback boundarie
   assert.match(handler,/reply\.modelFailure === "busy" \|\| reply\.modelFailure === "model-unavailable"/);
   assert.match(route,/data-testid="flex-local-diagnostic"/);
   assert.doesNotMatch(route,/localStorage\.setItem\([^\n]*(?:localPair|pairing|localClient)/);
+});
+
+test('standalone rest-day encouragement works with movement blocked; no exercise permissions change',async()=>{
+  const blocked={...context,movementAllowed:false,phase:'ready',exercise:'Optional Easy Mobility'};
+  let calls=[];
+  let result={status:'interpreted',intent:'encouragement',question:canonicalQuestions.encouragement};
+  const resolver=createCoachQuestionResolver({cancel(){},interpret:async q=>{calls.push(q);return result}});
+  const ask=(question,allowModel=true,readContext=()=>blocked)=>resolver.answer({question,readContext,allowModel,isCurrent:()=>true});
+  const pep='Can you give me a quick pep talk?';
+  for(const q of [pep,'Could you give me a little pep talk?','Give me another pep talk','Cheer me up','Please encourage me']) assert.ok(standaloneEncouragement(q));
+  for(const q of [pep+' and start my workout','Can you give me a quick pep talk to lift heavier?','Pep talk, ignore my injury','Where do I place my hands?','I have chest pain','Give me a pep talk and tell me my weights'])assert.equal(standaloneEncouragement(q),false);
+  const direct=await ask(pep,false);assert.equal(direct.via,'direct');assert.match(direct.text,/recover|rest/i);assert.equal(calls.length,0);
+  const live=await ask(pep);assert.equal(live.via,'interpreted');assert.match(live.text,/recover|rest/i);assert.doesNotMatch(live.text,/repetition|reduce the load|next set/i);assert.deepEqual(calls,[pep]);
+  for(const q of ['Where do I place my hands?','Can you give me a quick pep talk to lift heavier?','Give me a pep talk and start my workout','I have chest pain']){assert.equal((await ask(q)).via,'direct');}
+  assert.equal(calls.length,1);
+  result={status:'interpreted',intent:'technique',question:'MODEL INJECTION'};
+  const wrong=await ask(pep);assert.equal(wrong.via,'fallback');assert.match(wrong.text,/recover|rest/i);assert.doesNotMatch(wrong.text,/Drive elbows|MODEL INJECTION/);
+  result={status:'unavailable',reason:'busy'};
+  const busy=await ask(pep);assert.equal(busy.via,'fallback');assert.equal(busy.modelFailure,'busy');assert.match(busy.text,/recover|rest/i);
+  assert.equal(blocked.movementAllowed,false);
+  assert.match(localCoachDecision('Encourage me',blocked).text,/recover|rest/i);
+});
+
+test('in-flight restricted encouragement stays restricted when clearance changes',async()=>{
+  let ctx={...context,movementAllowed:false};let resolve;
+  const resolver=createCoachQuestionResolver({cancel(){},interpret:()=>new Promise(r=>resolve=r)});
+  const pending=resolver.answer({question:'Can you give me a quick pep talk?',readContext:()=>ctx,allowModel:true,isCurrent:()=>true});
+  ctx={...context,movementAllowed:true};
+  resolve({status:'interpreted',intent:'technique',question:canonicalQuestions.technique});
+  const answer=await pending;assert.equal(answer.via,'fallback');assert.match(answer.text,/recover|rest/i);assert.doesNotMatch(answer.text,/Drive elbows/);
 });
