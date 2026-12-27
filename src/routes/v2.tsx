@@ -12,7 +12,8 @@ import { ActivePhaseClock } from "@/v2/active-phase-clock";
 import { exerciseDemoRole, exerciseDemoLabel, coachPresenceDuringDemo } from "@/v2/exercise-demo-role";
 import { decideSarahCommand, installSarahWorkoutBridge, sarahPublicStatus, type SarahControlState, type SarahPlayer } from "@/v2/sarah-workout-bridge";
 import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY, PHYSIQUE_GOAL_CHANGED } from "@/components/PhysiqueGoal";
-import { buildPermittedSession, restoreGoalSession } from "@/v2/adaptive-goal-session";
+import { buildPermittedSession, restoreGoalSession, buildWeakPointReview, WEAK_POINT_AREAS, weakPointReviewRequest } from "@/v2/adaptive-goal-session";
+import type { GoalArea } from "@/v2/physique-recommendations";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
 import { localCoachReply, readLocalNutrition, type LocalCoachContext } from "@/v2/local-coach";
@@ -98,6 +99,8 @@ const SOURCE_WORKOUTS = [
   ...(LOW_IMPACT_CARDIO_DRAFT.releaseReady ? [LOW_IMPACT_CARDIO] : []),
 ];
 const ALL_V2_WORKOUTS = SOURCE_WORKOUTS.flatMap(compactSessions);
+const WEAK_HISTORY_EXERCISES = SOURCE_WORKOUTS.flatMap(w=>w.exercises);
+const hasWeakDemo=(item:V2Session["workout"]["exercises"][number])=>Boolean(approvedCoachMedia(item)||recoveredMotionFor(item));
 const todaySession = () => rotatingSession(originalWorkoutForToday(), trainingWeek());
 
 const modeIcon: Record<V2Mode, typeof Eye> = {
@@ -128,6 +131,11 @@ function V2Coach() {
   const [historyError,setHistoryError] = useState("");
   const [historyLogs,setHistoryLogs] = useState<WorkoutLog[]>([]);
   const [historyReadable,setHistoryReadable] = useState(false);
+  const [weakReviewOpen,setWeakReviewOpen]=useState(false);
+  const [weakArea,setWeakArea]=useState<GoalArea | "">("");
+  const [weakRecovered,setWeakRecovered]=useState(false);
+  const [weakNotice,setWeakNotice]=useState("");
+
   const lastLogFingerprint = useRef("");
   const resetSession = (next: V2Session["workout"]) => {
     cancelCoachQuestion();
@@ -164,12 +172,43 @@ function V2Coach() {
   const presetAllowed = () => {
     const profile = readSavedPhysiqueGoal();
     const personalized = session.workout.id.startsWith("goal-v1:");
+    if (session.workout.id.startsWith("goal-v1:weak:") && !session.workout.exercises.every(hasWeakDemo)) return false;
+    if (session.workout.id.startsWith("goal-v1:weak:") && session.phase==="ready" && !session.completedSetIds.length && hydrated) {
+      const area=session.workout.id.split(":")[2] as GoalArea;
+      try {
+        const current=buildWeakPointReview(profile,area,readWorkoutLogs(window.localStorage),mountainDayKey(),true,WEAK_HISTORY_EXERCISES,hasWeakDemo);
+        if (!current.workout || current.workout.id!==session.workout.id) return false;
+      } catch {return false;}
+    }
     return movementPermission(profile.clearance, personalized,
       personalized && Boolean(restoreGoalSession(session.workout.id, profile)), safetyHoldRef.current);
   };
   const canReplaceUnstarted = hydrated && !session.running && session.phase === "ready" &&
     session.elapsedSeconds === 0 && session.completedSetIds.length === 0 &&
     !Object.keys(session.setResults).length && !Object.keys(session.targetWeights).length && !Object.keys(actualWeights).length;
+  const weakCanReplace=canReplaceUnstarted || (hydrated && !session.running && session.phase==="complete");
+  const weakReview=weakReviewOpen && hydrated
+    ? buildWeakPointReview(readSavedPhysiqueGoal(),weakArea,historyReadable?historyLogs:null,mountainDayKey(),weakRecovered,WEAK_HISTORY_EXERCISES,hasWeakDemo)
+    : undefined;
+  const weakMessages={
+    "no-area":"Choose a muscle group you want to work on.",
+    "history-unavailable":"Recent records could not be checked reliably. Keep the rest day or review history first.",
+    "recent-activity":"You have recorded sets involving this area today or yesterday. Keep this area for recovery rather than adding another session.",
+    "recovery-unconfirmed":"Confirm you feel recovered and the activity is within your existing movement permissions.",
+    "no-permitted-movement":"No matching individually permitted exercise is available. Your movement settings have not changed.",
+    "no-reviewed-demo":"No reviewed moving demonstration matches an available exercise for this area.",
+    "ready":"Review the selected exercises before loading. This is not a workout start."
+  } as const;
+  const loadWeakReview=()=>{
+    setWeakNotice("");
+    if (!weakCanReplace || safetyHoldRef.current || cardioPreview || !weakRecovered || !weakReview?.workout) {setWeakNotice("Keep your current session and review your recovery before loading.");return;}
+    try {
+      const fresh=buildWeakPointReview(readSavedPhysiqueGoal(),weakArea,readWorkoutLogs(window.localStorage),mountainDayKey(),weakRecovered,WEAK_HISTORY_EXERCISES,hasWeakDemo);
+      if (!fresh.workout || fresh.workout.id!==weakReview?.workout?.id) {setWeakNotice(weakMessages[fresh.status]);return;}
+      resetSession(fresh.workout);setWeakRecovered(false);setWeakReviewOpen(false);
+      setLiveCue("Optional weak-point session loaded for review. Your workout has not started. Respect all existing movement limits.");
+    } catch {setWeakNotice("Unable to read your saved training history. Rest instead; no workout was replaced.");}
+  };
   const permittedCandidate = canReplaceUnstarted && !safetyHold && !safetyHoldRef.current && !cardioPreview && !presetAllowed()
     ? buildPermittedSession(readSavedPhysiqueGoal()) : undefined;
   const loadPermittedForReview = () => {
@@ -993,6 +1032,18 @@ function V2Coach() {
       stopCoachReply();
       interruptLiveFlex();
 
+      const weakRequest = weakPointReviewRequest(phrase);
+      if (weakRequest) {
+        const canReview = hydrated && !cardioPreview && !session.running;
+        if (canReview) {
+          setWeakArea(weakRequest.area);setWeakRecovered(false);setWeakNotice("");setWeakReviewOpen(true);
+        }
+        const answer=canReview
+          ? "I opened optional weak-point review above your workout. Choose an area and check recovery. I won't infer weakness from missing logs or start a workout."
+          : "Finish or pause your current session before reviewing an optional weak-point session.";
+        setModelInterpreted(false);setLastCoachQuestion(phrase);setLastCoachAnswer(answer);setReplyRecording(null);setLiveCue(answer);setFlexThinking(false);
+        return;
+      }
       const context = readContext();
       coachTalkBusy.current = true;
       setModelInterpreted(false);
@@ -1373,6 +1424,27 @@ function V2Coach() {
           </div>
           <p className="mt-2 text-xs text-white/60">Loading a plan never starts training. Finish the current session before replacing it. Your original workout library remains available.</p>
         </details>}
+        {!session.running && !cardioPreview && !safetyHold && <section data-testid="weak-point-review" className="mt-3 rounded-2xl border border-cyan-300/25 bg-[#111820] px-4 py-3">
+          <button type="button" aria-expanded={weakReviewOpen} onClick={()=>{setWeakReviewOpen(v=>!v);setWeakRecovered(false);setWeakNotice("");}} className="min-h-11 w-full text-left text-sm font-black text-cyan-100">Optional rest-day &amp; weak-point training</button>
+          {weakReviewOpen && <div className="space-y-3">
+            <p className="text-xs text-white/75">Full rest is always an option. For gentle active recovery, review your existing mobility plan in My low-impact training week. For a short extra session, choose one area; fewer recorded sets are not proof of muscle weakness.</p>
+            <label className="block text-xs font-bold text-white/80">Muscle group
+              <select aria-label="Weak-point muscle group" value={weakArea} onChange={e=>{setWeakArea(e.target.value as GoalArea | "");setWeakRecovered(false);setWeakNotice("");}} className="mt-1 min-h-11 w-full rounded-xl border border-white/15 bg-[#111920] px-3 text-sm">
+                <option value="">Choose an area</option>
+                {WEAK_POINT_AREAS.map(area=><option key={area} value={area}>{area}</option>)}
+              </select>
+            </label>
+            {weakReview?.recordedSets7!=null && <p className="text-xs text-white/70">{weakReview.recordedSets7} matching recorded sets in the last 7 calendar days. Records may be incomplete and cannot establish recovery.</p>}
+            <label className="flex items-start gap-2 text-xs text-white/80"><input type="checkbox" checked={weakRecovered} onChange={e=>{setWeakRecovered(e.target.checked);setWeakNotice("");}} className="mt-0.5 h-5 w-5"/> I feel recovered, have no concerning symptoms or unusual fatigue, and the proposed movement stays within my existing permissions.</label>
+            <p role="status" data-testid="weak-point-review-status" className="text-xs text-cyan-100">{weakNotice || (weakReview ? weakMessages[weakReview.status] : "Loading saved history…")}</p>
+            {weakReview?.workout && <div className="rounded-xl border border-white/15 p-3">
+              <p className="text-xs font-bold text-white/90">Review only · one comfortable set per movement</p>
+              <ul className="mt-2 space-y-1 text-xs text-white/75">{weakReview.workout.exercises.map(e=><li key={e.id}>{e.name}</li>)}</ul>
+            </div>}
+            {!weakCanReplace && <p className="text-xs text-amber-100">Finish the current session before replacing it.</p>}
+            <button type="button" data-testid="load-weak-point-review" disabled={!weakReview?.workout || !weakRecovered || !weakCanReplace} onClick={loadWeakReview} className="min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-black text-cyan-100 disabled:opacity-40">Load optional session for review</button>
+          </div>}
+        </section>}
         {advanced && !session.running && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-300/25 bg-cyan-300/[.07] px-4 py-3">
           <div>
             <p className="text-xs font-black text-cyan-200">Your shorter training sessions · maximum 6 movements.</p>

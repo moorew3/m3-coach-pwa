@@ -150,6 +150,48 @@ try{
   assert.ok(await ev('document.body.innerText.includes("This workout is not permitted by your saved movement settings.")'));
   console.log('PASS restricted rest-day encouragement uses the paired interpreter; exercise question stays local, clearance unchanged and workout remains blocked.');
 
+  // The owner requested optional weak-point work on rest days. No permission
+  // change, automatic start, history write or local inference is allowed.
+  await question("Let's work on my weaker body parts today");
+  await wait('!!document.querySelector("[aria-label=\"Weak-point muscle group\"]")');
+  const chooseChest=()=>ev(`(()=>{const el=document.querySelector('[aria-label="Weak-point muscle group"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,'Chest');el.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  const weakLoad='document.querySelector("[data-testid=load-weak-point-review]")';
+  const weakStatus='document.querySelector("[data-testid=weak-point-review-status]")?.innerText';
+  await chooseChest();
+  await click('document.querySelector("[data-testid=weak-point-review] input[type=checkbox]")');
+  await wait(weakStatus+'?.includes("No matching individually permitted exercise")');
+  assert.equal(await ev(weakLoad+'.disabled'),true);
+  assert.equal(await count(),1,"Review requests must not invoke the local model");
+  // Fresh disposable fixture: one individually approved movement, no prior
+  // recorded workout or session state. The user is not being cleared here.
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{
+    localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'restricted',priorities:[],approvedMovements:['chest-press']}));
+    localStorage.removeItem('m3-coach-v2-local-session-v1');
+    localStorage.removeItem('m3-flex:v2:workout-history:v1');
+  }catch{}`});
+  await call('Page.navigate',{url:hosted+'/v2'});await wait(ready);
+  await click('document.querySelector("[data-testid=weak-point-review] button")');
+  await wait('!!document.querySelector("[aria-label=\"Weak-point muscle group\"]")');
+  await chooseChest();
+  await wait(weakStatus+'?.includes("Confirm you feel recovered")');
+  assert.equal(await ev(weakLoad+'.disabled'),true);
+  await click('document.querySelector("[data-testid=weak-point-review] input[type=checkbox]")');
+  await wait('!'+weakLoad+'?.disabled && '+weakStatus+'?.includes("Review the selected exercises")');
+  await click(weakLoad);
+  const snapshot='JSON.parse(localStorage.getItem("m3-coach-v2-local-session-v1")||"{}")';
+  await wait(snapshot+'.workoutId==="goal-v1:weak:Chest:chest-press"');
+  const loaded=await ev(snapshot);
+  assert.equal(loaded.session.phase,"ready");
+  assert.equal(loaded.session.running,false);
+  assert.equal(loaded.session.completedSetIds.length,0);
+  assert.equal(loaded.session.workout.exercises.length,1);
+  assert.equal(loaded.session.workout.exercises[0].sets,1);
+  assert.deepEqual(loaded.session.targetWeights,{});
+  assert.deepEqual(await ev('JSON.parse(localStorage.getItem("m3-flex:physique-goal:v1"))'),{clearance:"restricted",priorities:[],approvedMovements:["chest-press"]});
+  assert.equal(await ev('localStorage.getItem("m3-flex:v2:workout-history:v1")'),null);
+  assert.equal(await ev('!!document.querySelector("[aria-label=\"Pause workout\"]")'),false);
+  console.log("PASS optional weak-point UI: restricted no-permission block, explicit recovery confirmation, exact approved movement loaded ready, no auto-start, no new record or AI request.");
+
 } finally {
   socket?.close();
   for(const child of [chrome,server])if(child?.exitCode===null){child.kill();await Promise.race([once(child,'exit'),sleep(2000)]);}
