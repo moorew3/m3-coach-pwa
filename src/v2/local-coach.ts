@@ -27,6 +27,7 @@ export type LocalCoachContext = {
 export type LocalNutritionContext = {
   food: { calories: number; protein: number; carbs: number; fat: number } | null;
   water: number | null;
+  foodIncomplete?: true;
 };
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -45,11 +46,13 @@ export function readLocalNutrition(
     const day = record(nutrition?.[date]);
     if (!day) return { food: null, water: null };
     let food: LocalNutritionContext["food"] = null;
+    let foodIncomplete=false;
     if (Array.isArray(day.entries) && day.entries.length) {
       const total = { calories: 0, protein: 0, carbs: 0, fat: 0 };
       let valid = true;
       for (const entry of day.entries) {
         const e = record(entry);
+        if (e?.unknownMacros===true) {foodIncomplete=true;valid=false;break;}
         if (!e || !nonnegative(e.cal) || !nonnegative(e.protein) || !nonnegative(e.carbs) || !nonnegative(e.fat)) {
           valid = false;
           break;
@@ -61,12 +64,13 @@ export function readLocalNutrition(
       }
       if (valid && Object.values(total).every(nonnegative)) food = total;
     }
-    return { food, water: nonnegative(day.water) && day.water > 0 ? day.water : null };
+    return { food, water: nonnegative(day.water) && day.water > 0 ? day.water : null, ...(foodIncomplete ? {foodIncomplete:true as const} : {}) };
   } catch { return undefined; }
 }
 
 const nutritionIntent = /\b(?:protein|nutrition|nutritional|meal(?:s)?|eat|eating|drink|hydration|water|calories|calorie|carbs?|carbohydrates|macros?|food|fuel)\b/;
 function nutritionReply(q: string, nutrition: LocalNutritionContext | undefined): string {
+  if (/\b(?:yesterday|last week|prior day|previous day|last month|earlier this week)\b|\b20\d{2}-\d{2}-\d{2}\b/.test(q)) return "I only have your current nutrition log here. Open Health and select the saved date to review past food and water entries.";
   if (!nutrition) return "I cannot read today's saved nutrition log. Review your entries in Health; I won't guess what you've eaten or drunk.";
   const { food, water } = nutrition;
   const wantsWater = /\b(?:drink|hydration|water)\b/.test(q);
@@ -75,7 +79,7 @@ function nutritionReply(q: string, nutrition: LocalNutritionContext | undefined)
   if (wantsFood || !wantsWater) {
     parts.push(food
       ? `Today's saved food entries so far total ${Math.round(food.calories)} calories, ${Math.round(food.protein)} g protein, ${Math.round(food.carbs)} g carbs and ${Math.round(food.fat)} g fat.`
-      : "No readable food entries are saved for today; that does not mean you haven't eaten.");
+      : nutrition.foodIncomplete ? "Some saved food values are missing for today. Review the food log in Health; I will not treat unknown values as zero." : "No readable food entries are saved for today; that does not mean you haven't eaten.");
   }
   if (wantsWater || /\bnutrition\b/.test(q)) {
     parts.push(water !== null ? `You've logged ${water} cups of water today.` : "No water amount is logged for today.");

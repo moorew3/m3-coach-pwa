@@ -192,6 +192,58 @@ try{
   assert.equal(await ev(`!!document.querySelector('[aria-label="Pause workout"]')`),false);
   console.log("PASS optional weak-point UI: restricted no-permission block, explicit recovery confirmation, exact approved movement loaded ready, no auto-start, no new record or AI request.");
 
+  // Nutrition history acceptance in the same intercepted disposable browser,
+  // entirely synthetic entries, never the real owner's meal/health records.
+  const today=new Date().toISOString().slice(0,10);
+  const prior=new Date(Date.parse(today+"T00:00:00Z")-86400000).toISOString().slice(0,10);
+  const priorFixture={entries:[{id:"qa-food",name:"Synthetic meal",cal:400,protein:25,carbs:40,fat:12}],water:3,bodyweight:"",trainingDay:false};
+  const fixtureId=await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{
+    if(!sessionStorage.getItem('qa-nutrition-seeded')){
+      localStorage.setItem('arm-growth-tracker:v1',JSON.stringify({nutrition:{[${JSON.stringify(prior)}]:${JSON.stringify(priorFixture)}},favorites:[]}));
+      sessionStorage.setItem('qa-nutrition-seeded','1');
+    }
+  }catch{}`});
+  await call('Page.navigate',{url:hosted+"/nutrition"});
+  const foodBox=`document.querySelector('[aria-label="Food log reviewed"]')`;
+  const waterBox=`document.querySelector('[aria-label="Water log reviewed"]')`;
+  const dateField=`document.querySelector('[aria-label="Nutrition log date"]')`;
+  const savedNutrition='JSON.parse(localStorage.getItem("arm-growth-tracker:v1")).nutrition['+JSON.stringify(prior)+']';
+  await wait('location.pathname==="/nutrition" && '+dateField+'?.value==='+JSON.stringify(today)+' && !!'+foodBox);
+  assert.equal(await ev(foodBox+'.disabled'),true);
+  const priorRow='[...document.querySelectorAll("[data-testid=nutrition-date-review] button")].find(b=>b.innerText.includes('+JSON.stringify(prior)+'))';
+  const hydratedPrior=priorRow+'?.innerText.toLowerCase().includes("food partial") && '+priorRow+'?.innerText.toLowerCase().includes("water partial")';
+  // Health server markup exists before the app-store hydration effect. Wait
+  // for fixture-specific rendered evidence, not merely the date input.
+  await wait(hydratedPrior).catch(async error=>{console.log('Nutrition synthetic hydration diagnostic',await ev('JSON.stringify({date:'+dateField+'?.value,prior:'+priorRow+'?.innerText,seeded:sessionStorage.getItem("qa-nutrition-seeded"),stored:!!localStorage.getItem("arm-growth-tracker:v1")})'));throw error;});
+  const pickPrior=()=>click(priorRow);
+  await pickPrior();
+  await wait(dateField+'.value==='+JSON.stringify(prior)+' && !'+foodBox+'.disabled && !'+waterBox+'.disabled').catch(async error=>{console.log('Nutrition synthetic prior selection diagnostic',await ev('JSON.stringify({date:'+dateField+'?.value,foodDisabled:'+foodBox+'?.disabled,waterDisabled:'+waterBox+'?.disabled,prior:'+priorRow+'?.innerText})'));throw error;});
+  await click(foodBox);await wait(savedNutrition+'.foodReviewed===true');
+  await click(waterBox);await wait(savedNutrition+'.waterReviewed===true');
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText.trim().toLowerCase()==="+1 cup")');
+  await wait(savedNutrition+'.water===4 && '+savedNutrition+'.waterReviewed===false');
+  assert.equal(await ev(foodBox+'.checked'),true);
+  await fill("Food name","Synthetic unknown meal");await fill("cal","-25");
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText.trim().toLowerCase()==="add")');
+  await wait('document.body.innerText.includes("Enter nonnegative numeric values")');
+  assert.equal(await ev(savedNutrition+'.entries.length'),1);
+  await fill("cal","200");
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText.trim().toLowerCase()==="add")');
+  await wait(savedNutrition+'.entries.length===2 && '+savedNutrition+'.foodReviewed===false');
+  assert.equal(await ev(savedNutrition+'.entries[1].unknownMacros'),true);
+  assert.equal(await ev(foodBox+'.disabled'),true);
+  await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:fixtureId.identifier});
+  await call('Page.reload',{ignoreCache:true});
+  await wait('location.pathname==="/nutrition" && '+dateField+'?.value==='+JSON.stringify(today));
+  await wait(hydratedPrior);
+  await pickPrior();await wait(dateField+'.value==='+JSON.stringify(prior));
+  await wait('document.body.innerText.includes("Incomplete nutrition values") && '+foodBox+'.disabled');
+  assert.equal(await ev(savedNutrition+'.entries.length'),2);
+  assert.equal(await ev(savedNutrition+'.water'),4);
+  assert.equal(await count(),0,"Nutrition review must not call AI");
+  console.log("PASS nutrition rendered history: current date not reviewable, prior date selection, independent review/reset, invalid input blocked, incomplete food marked, correction persists after refresh; no AI request.");
+
+
 } finally {
   socket?.close();
   for(const child of [chrome,server])if(child?.exitCode===null){child.kill();await Promise.race([once(child,'exit'),sleep(2000)]);}

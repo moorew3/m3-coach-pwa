@@ -9,6 +9,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { TOTAL_DAYS, findExercise } from "@/data/program";
 import { bootCloud, queueCloudPush, registerStateBridge } from "@/lib/cloud";
 import { playTone } from "@/lib/coach-voice";
+import { invalidateNutritionReviews } from "@/lib/nutrition-coach";
 
 export type SetFeel = "easy" | "good" | "hard" | "form" | "pain";
 
@@ -265,6 +266,8 @@ export interface FoodEntry {
   protein: number;
   carbs: number;
   fat: number;
+  /** True when possible nutrition values were omitted when logging. */
+  unknownMacros?: boolean;
 }
 export interface NutritionDay {
   entries: FoodEntry[];
@@ -272,6 +275,9 @@ export interface NutritionDay {
   water: number;
   bodyweight: string;
   trainingDay: boolean;
+  /** Owner-reviewed historical logs; separate for food and water. */
+  foodReviewed?: boolean;
+  waterReviewed?: boolean;
 }
 export interface NutritionTargets {
   trainingCal: number;
@@ -959,7 +965,10 @@ export function getNutrition(s: AppState, date: string): NutritionDay {
 }
 
 export function updateNutrition(date: string, fn: (n: NutritionDay) => NutritionDay) {
-  setState((s) => ({ ...s, nutrition: { ...s.nutrition, [date]: fn(getNutrition(s, date)) } }));
+  setState((s) => {
+    const before=getNutrition(s,date);
+    return { ...s, nutrition: { ...s.nutrition, [date]: invalidateNutritionReviews(before,fn(before)) } };
+  });
 }
 
 export function nutritionTotals(n: NutritionDay) {
