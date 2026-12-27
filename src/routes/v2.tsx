@@ -13,6 +13,7 @@ import { exerciseDemoRole, exerciseDemoLabel, coachPresenceDuringDemo } from "@/
 import { decideSarahCommand, installSarahWorkoutBridge, sarahPublicStatus, type SarahControlState, type SarahPlayer } from "@/v2/sarah-workout-bridge";
 import { PhysiqueGoal, readSavedPhysiqueGoal, PHYSIQUE_GOAL_KEY, PHYSIQUE_GOAL_CHANGED } from "@/components/PhysiqueGoal";
 import { buildPermittedSession, restoreGoalSession, buildWeakPointReview, WEAK_POINT_AREAS, weakPointReviewRequest } from "@/v2/adaptive-goal-session";
+import { COMBAT_LESSON_GROUPS, COMBAT_STUDY_PREFIX, combatStudyExercise, buildCombatStudy, restoreCombatStudy, combatStudyRequest } from "@/v2/combat-study";
 import type { GoalArea } from "@/v2/physique-recommendations";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
 import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
@@ -135,6 +136,8 @@ function V2Coach() {
   const [weakArea,setWeakArea]=useState<GoalArea | "">("");
   const [weakRecovered,setWeakRecovered]=useState(false);
   const [weakNotice,setWeakNotice]=useState("");
+  const [combatStudyOpen,setCombatStudyOpen]=useState(false);
+  const [combatSkill,setCombatSkill]=useState("boxing-stance");
 
   const lastLogFingerprint = useRef("");
   const resetSession = (next: V2Session["workout"]) => {
@@ -172,6 +175,7 @@ function V2Coach() {
   const presetAllowed = () => {
     const profile = readSavedPhysiqueGoal();
     const personalized = session.workout.id.startsWith("goal-v1:");
+    if (session.workout.id.startsWith(COMBAT_STUDY_PREFIX) && !session.workout.exercises.every(item=>Boolean(approvedCoachMedia(item)))) return false;
     if (session.workout.id.startsWith("goal-v1:weak:") && !session.workout.exercises.every(hasWeakDemo)) return false;
     if (session.workout.id.startsWith("goal-v1:weak:") && session.phase==="ready" && !session.completedSetIds.length && hydrated) {
       const area=session.workout.id.split(":")[2] as GoalArea;
@@ -208,6 +212,17 @@ function V2Coach() {
       resetSession(fresh.workout);setWeakRecovered(false);setWeakReviewOpen(false);
       setLiveCue("Optional weak-point session loaded for review. Your workout has not started. Respect all existing movement limits.");
     } catch {setWeakNotice("Unable to read your saved training history. Rest instead; no workout was replaced.");}
+  };
+  const selectedCombatStudy=buildCombatStudy(combatSkill,item=>Boolean(approvedCoachMedia(item)));
+  const canLoadCombatStudy=weakCanReplace && !cardioPreview && !safetyHold && !safetyHoldRef.current;
+  const loadCombatStudy=()=>{
+    if (!canLoadCombatStudy) return;
+    const next=buildCombatStudy(combatSkill,item=>Boolean(approvedCoachMedia(item)));
+    if (!next) return;
+    resetSession(next);
+    dispatch({type:"set-mode",mode:"shadow"});
+    setCombatStudyOpen(false);
+    setLiveCue("Skill loaded for review. Watch the demonstration first; do not practice unless the exact movement is permitted. Nothing has started or been logged.");
   };
   const permittedCandidate = canReplaceUnstarted && !safetyHold && !safetyHoldRef.current && !cardioPreview && !presetAllowed()
     ? buildPermittedSession(readSavedPhysiqueGoal()) : undefined;
@@ -440,7 +455,7 @@ function V2Coach() {
           const archiveKey = storageKey+":archive:"+String(saved.savedOn)+":"+oldSource.id;
           if (!window.localStorage.getItem(archiveKey)) window.localStorage.setItem(archiveKey,raw);
         }
-        const savedWorkout = migrated ?? (previewPage && saved.workoutId === LOW_IMPACT_CARDIO.id ? LOW_IMPACT_CARDIO : undefined) ?? ALL_V2_WORKOUTS.find((item) => item.id === saved.workoutId) ?? (saved.workoutId ? restoreGoalSession(saved.workoutId, {clearance:"cleared",priorities:[]}) : undefined);
+        const savedWorkout = migrated ?? (previewPage && saved.workoutId === LOW_IMPACT_CARDIO.id ? LOW_IMPACT_CARDIO : undefined) ?? ALL_V2_WORKOUTS.find((item) => item.id === saved.workoutId) ?? (saved.workoutId ? restoreCombatStudy(saved.workoutId) : undefined) ?? (saved.workoutId ? restoreGoalSession(saved.workoutId, {clearance:"cleared",priorities:[]}) : undefined);
         // Never let yesterday's phone snapshot override today's prescribed
         // workout. Version 1 had no date stamp, so it is intentionally not
         // restored after this fix.
@@ -1032,6 +1047,16 @@ function V2Coach() {
       stopCoachReply();
       interruptLiveFlex();
 
+      const combatRequest = combatStudyRequest(phrase);
+      if (combatRequest) {
+        const canReview=hydrated && !cardioPreview && !session.running;
+        if (canReview) {setCombatSkill(combatRequest.id);setCombatStudyOpen(true);}
+        const answer=canReview
+          ? "I opened boxing and kickboxing lessons. Choose a skill for review. Watch first; movement permissions still apply. I will not start or replace an unfinished workout."
+          : "Pause or finish your current workout before reviewing a boxing lesson.";
+        setModelInterpreted(false);setLastCoachQuestion(phrase);setLastCoachAnswer(answer);setReplyRecording(null);setLiveCue(answer);setFlexThinking(false);
+        return;
+      }
       const weakRequest = weakPointReviewRequest(phrase);
       if (weakRequest) {
         const canReview = hydrated && !cardioPreview && !session.running;
@@ -1385,19 +1410,9 @@ function V2Coach() {
               className="min-h-11 rounded-xl border border-white/10 px-3 text-xs font-semibold text-white/75">
               {advanced ? "Hide training options" : "Training options"}
             </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (session.running) { setLiveCue("Pause the current workout before switching."); return; }
-              const source = V2_WORKOUTS.find((item) => item.id === "boxing-kickboxing");
-              if (!source) return;
-              const boxing = rotatingSession(source, trainingWeek());
-              resetSession(boxing);
-              dispatch({ type: "set-mode", mode: "shadow" });
-            }}
-            hidden={!advanced}
-            className="min-h-11 max-w-[48%] rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-[11px] font-black uppercase leading-tight tracking-wide text-cyan-200"
-          >
+          <button type="button" aria-expanded={combatStudyOpen} hidden={cardioPreview} disabled={safetyHold}
+            onClick={()=>{if(session.running){setLiveCue("Pause or finish the current workout before reviewing lessons.");return;}setCombatStudyOpen(v=>!v);}}
+            className="min-h-11 max-w-[48%] rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 text-[11px] font-black uppercase leading-tight tracking-wide text-cyan-200">
             Boxing + Kickboxing
           </button>
           </div>
@@ -1444,6 +1459,29 @@ function V2Coach() {
             {!weakCanReplace && <p className="text-xs text-amber-100">Finish the current session before replacing it.</p>}
             <button type="button" data-testid="load-weak-point-review" disabled={!weakReview?.workout || !weakRecovered || !weakCanReplace} onClick={loadWeakReview} className="min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-black text-cyan-100 disabled:opacity-40">Load optional session for review</button>
           </div>}
+        </section>}
+        {!session.running && !cardioPreview && !safetyHold && combatStudyOpen && <section data-testid="combat-study" className="mt-3 space-y-3 rounded-2xl border border-cyan-300/25 bg-[#111820] px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-black text-cyan-100">Boxing &amp; kickboxing lessons</h2>
+            <button type="button" onClick={()=>setCombatStudyOpen(false)} className="min-h-11 px-3 text-xs text-white/75">Close</button>
+          </div>
+          <label className="block text-xs font-bold text-white/80">Choose a skill
+            <select aria-label="Combat lesson skill" value={combatSkill} onChange={e=>setCombatSkill(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-white/15 bg-[#111920] px-3 text-sm">
+              {COMBAT_LESSON_GROUPS.map(group=><optgroup key={group.title} label={group.title}>{group.ids.map(id=><option key={id} value={id}>{combatStudyExercise(id)?.name ?? id}</option>)}</optgroup>)}
+            </select>
+          </label>
+          <p className="text-xs text-white/70">Review one skill at a time. With restricted movement settings, demonstrations are watch-only; do not perform standing, pivoting or kicking drills without clearance.</p>
+          <p role="status" data-testid="combat-study-status" className="text-xs text-cyan-100">{!canLoadCombatStudy ? "Finish the current session before replacing it." : !selectedCombatStudy ? "A matching approved demonstration is not available." : "Matching approved demonstration available. Load for review; Start is separate."}</p>
+          <button type="button" data-testid="load-combat-study" disabled={!canLoadCombatStudy || !selectedCombatStudy} onClick={loadCombatStudy} className="min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-black text-cyan-100 disabled:opacity-40">Load skill for review</button>
+          <button type="button" disabled={!canLoadCombatStudy} onClick={()=>{
+            if(!canLoadCombatStudy)return;
+            const source=V2_WORKOUTS.find(w=>w.id==="boxing-kickboxing");
+            if(!source)return;
+            resetSession(rotatingSession(source,trainingWeek()));
+            dispatch({type:"set-mode",mode:"shadow"});
+            setCombatStudyOpen(false);
+            setLiveCue("Original boxing rotation loaded for review. Check movement permissions before Start.");
+          }} className="min-h-11 w-full rounded-xl border border-white/15 px-3 text-xs font-bold text-white/80 disabled:opacity-40">Load original boxing rotation</button>
         </section>}
         {advanced && !session.running && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-300/25 bg-cyan-300/[.07] px-4 py-3">
           <div>
@@ -1924,7 +1962,7 @@ function V2Coach() {
                   className="mt-2 min-h-12 w-full rounded-xl border border-white/10 bg-[#111920] px-3 text-sm font-bold text-white"
                 >
                   {cardioPreview && !LOW_IMPACT_CARDIO_DRAFT.releaseReady && <option value={LOW_IMPACT_CARDIO.id}>Weighted cardio · QA preview (not released)</option>}
-                  {workout.id.startsWith("goal-v1:") && <option value={workout.id}>{workout.title} · {workout.exercises.length} exercises</option>}
+                  {(workout.id.startsWith("goal-v1:") || workout.id.startsWith(COMBAT_STUDY_PREFIX)) && <option value={workout.id}>{workout.title} · {workout.exercises.length} exercises</option>}
                   {ALL_V2_WORKOUTS.map((item) => (
                     <option key={item.id} value={item.id}>{item.title} · {item.exercises.length} exercises</option>
                   ))}
