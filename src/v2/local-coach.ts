@@ -180,9 +180,9 @@ export function localCoachReply(message: string, context: LocalCoachContext, onF
     return "Your movement permissions do not allow this workout to start. If an approved demonstration is available, use watch-only review. Do not perform restricted movements.";
   }
   if (/repeat|say (that|it) again|what did you say/.test(q))
-    return prior || "Ask me about your exercise, target, form cues or next movement.";
-  if (/^\s*(flex[,. ]*)?(why|what do you mean)[?.!\s]*$/.test(q) && prior)
-    return "My guidance is based on your current workout, not an assumption about your form. " + (context.cues?.[0] || "Use a controlled range and follow the prescribed target.");
+    return "I need the original question to refresh that answer. Ask about your exercise, target, form cues or next movement.";
+  if (/^\s*(flex[,. ]*)?(why|what do you mean)[?.!\s]*$/.test(q))
+    return "Which part should I explain? Ask a specific question about your current exercise, recorded progress or nutrition settings.";
   // Explicit requests about actual/observed counts or personal form must be
   // resolved before prescriptions, round summaries or generic technique.
   const asksCount = /\b(?:count (?:my |the )?(?:rep(?:etition)?s?|punches|kicks)|how many (?:rep(?:etition)?s?|punches|kicks) (?:did i|have i|do you see|have you (?:seen|counted))|(?:my|actual|observed|camera) (?:rep|punch|kick) count)\b/.test(q);

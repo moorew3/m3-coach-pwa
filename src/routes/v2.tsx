@@ -383,6 +383,7 @@ function V2Coach() {
   // same session phase do not: refresh the context before publishing instead.
   useEffect(() => {
     cancelCoachQuestion();
+    questionResolver.clearContext();
   }, [workout.id,session.exerciseIndex,session.setIndex,session.phase,session.running,voiceOn,safetyHold]);
   useEffect(() => {
     // Never leave a pairing prompt pending when a workout or private preview
@@ -993,6 +994,7 @@ function V2Coach() {
       // A symptom report takes priority over an in-flight answer or cue.
       if (safetyConcern(phrase)) {
         cancelCoachQuestion();
+        questionResolver.clearContext();
         setModelInterpreted(false);
         safetyHoldRef.current = true;
         setSafetyHold(true);
@@ -1032,6 +1034,7 @@ function V2Coach() {
 
       const combatRequest = combatStudyRequest(phrase);
       if (combatRequest) {
+        questionResolver.clearContext();
         const canReview=hydrated && !cardioPreview && !session.running;
         if (canReview) {setCombatSkill(combatRequest.id);setCombatStudyOpen(true);}
         const answer=canReview
@@ -1042,6 +1045,7 @@ function V2Coach() {
       }
       const weakRequest = weakPointReviewRequest(phrase);
       if (weakRequest) {
+        questionResolver.clearContext();
         const canReview = hydrated && !cardioPreview && !session.running;
         if (canReview) {
           setWeakArea(weakRequest.area);setWeakRecovered(false);setWeakNotice("");setWeakReviewOpen(true);
@@ -1065,6 +1069,7 @@ function V2Coach() {
         readContext:()=>readCurrentCoachContext.current?.() ?? context,
         allowModel:localPairStatus.current === "paired" && localModelAllowed() && !marcusQuestionPart(phrase),
         isCurrent:active,
+        scope:identity,
       })
         .then(async (reply) => {
           // A late ordinary answer must never replace a different session or symptom hold.
@@ -1073,6 +1078,10 @@ function V2Coach() {
           const line = reply.text;
           setModelInterpreted(reply.via === "interpreted");
           if (reply.via === "interpreted") { setLocalModelUsed(true); setLocalPairMessage(null); }
+          else if (reply.modelResponded && localPairStatus.current === "paired") {
+            setLocalModelUsed(true);
+            setLocalPairMessage("Local model responded but did not match a supported question. Flex used built-in coaching.");
+          }
           if (reply.modelUnavailable && localPairStatus.current === "paired") {
             // 429/503 are authenticated service responses. Keep the pairing
             // and deterministic fallback, but never automatically retry.
@@ -1844,6 +1853,7 @@ function V2Coach() {
                   <input ref={localPairInput} type="password" autoComplete="off" spellCheck={false} aria-label="Local gateway pairing key" maxLength={64} className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/15 bg-black/35 px-3 text-xs" placeholder="One-session pairing key"/>
                   <button type="submit" disabled={session.running || safetyHold || localPairLabel === "checking"} className="min-h-11 rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">Pair</button>
                 </form>}
+                {localPairLabel === "paired" && <button type="button" data-testid="flex-test-local-ai" disabled={flexThinking || session.running || safetyHold} onClick={() => { if (!session.running && !safetyHoldRef.current && !coachTalkBusy.current) submitCoachConversation("Can you give me a quick pep talk?"); }} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">Test local AI response</button>}
                 {(localPairLabel === "paired" || localPairLabel === "checking") && <button type="button" onClick={disconnectLocalModel} className="mt-2 min-h-11 w-full rounded-xl border border-white/15 px-3 text-xs font-bold">Disconnect local AI</button>}
               </details>}
               {(flexThinking || lastCoachAnswer) && (
@@ -1926,7 +1936,7 @@ function V2Coach() {
                 </button>
               </form>
               <p className="mt-1 text-[10px] leading-relaxed text-white/35">
-                Ask about sets, form, rest or your next movement.
+                Ask about sets, form, rest or your next movement. Follow up with “And last time?” or “What about my target?”
               </p>
             </section>
 

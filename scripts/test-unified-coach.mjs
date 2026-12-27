@@ -90,7 +90,7 @@ assert.doesNotMatch(reply("How many rounds?",{...combat,movementAllowed:false}),
 assert.match(reply("Explain kickboxing rounds",{...combat,category:"kickboxing"}),/round 2 of 4/);
 assert.match(reply("I feel chest pain during this round",combat),/seek emergency medical help/);
 assert.match(reply("I am dizzy but what should I eat?",{...combat,nutrition}),/Stop the movement/);
-assert.match(reply("Repeat",{dialogue:["Flex: Your earlier answer."]}),/Your earlier answer/);
+assert.match(reply("Repeat",{dialogue:["Flex: Your earlier answer."]}),/need the original question/);
 assert.match(reply("How does my form look?",strength),/cannot reliably see/);
 assert.match(reply("What is next?",{next:"Chest press"}),/Next is Chest press/);
 assert.match(reply("Encourage me",strength),/safe|controlled|progress|rest/i);

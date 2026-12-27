@@ -22,7 +22,7 @@ type Intent = keyof typeof canonicalQuestions;
 const conservativeGate = /\b(?:pain\w*|hurt\w*|numb\w*|dizz\w*|faint\w*|injur\w*|swelling|chest pressure|breathless|cannot breathe|can['’]t breathe|shortness of breath|emergency|stop|pause|resume|start|skip|delete|forget|save|set weight|set reps|log)\b/i;
 export type LocalModelFailure = 'busy'|'model-unavailable'|'pairing-lost'|'connection-failed';
 export type LocalModelResult = { status:'interpreted'; question:string; intent:Intent } |
-  { status:'unavailable'; reason?:LocalModelFailure } | { status:'unknown'|'disabled' };
+  { status:'unavailable'; reason?:LocalModelFailure } | { status:'unknown'; modelResponded?:boolean } | {status:'disabled'};
 export type LocalHealthStatus = 'connected'|'not-paired'|'key-rejected'|'permission-denied'|'timed-out'|'unreachable'|'incompatible'|'cancelled';
 type LocalNetworkPermission = PermissionState | 'unknown';
 
@@ -129,7 +129,9 @@ export function createLocalCoachClient(fetchImpl:typeof fetch = fetch, options:H
       if (!response.ok) return unavailable('connection-failed');
       const result=await response.json();
       if (controller.signal.aborted || !current()) return {status:'unavailable'};
-      if (result.version!==1 || result.modelVerified!==true || typeof result.intent!=='string' || !Object.hasOwn(canonicalQuestions,result.intent)) return {status:'unknown'};
+      if (result.version!==1 || result.modelVerified!==true || typeof result.intent!=='string') return {status:'unknown'};
+      if (result.intent==='unknown') return {status:'unknown',modelResponded:true};
+      if (!Object.hasOwn(canonicalQuestions,result.intent)) return {status:'unknown'};
       const intent=result.intent as Intent;
       return {status:'interpreted',intent,question:canonicalQuestions[intent]};
     } catch { return current()?unavailable('connection-failed'):{status:'unavailable'}; }
