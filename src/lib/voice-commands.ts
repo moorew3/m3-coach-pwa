@@ -289,8 +289,9 @@ export function classifyRecognizedPhrase(phrase: string, coachAudioActive = fals
   if (!clean) return null;
   const question = soundsLikeAQuestion(clean);
   const safety = safetyConcern(clean);
+  const addressedFollowup = addressed && /^(?:and (?:last time|now|(?:my |the )?target|protein|water|carbs|fat|calories|nutrition|macros|how many did i (?:actually )?(?:do|complete)|how (?:many|much) (?:have|did) i (?:log|logged|record|recorded))|repeat that)[.!?]*$/i.test(clean);
   if (!safety && !question && /\b(?:don't|do not|never|not yet|not now)\b/i.test(clean)) return null;
-  if (question || safety || /^(?:say (?:that|it) again|what did you say)[.!?]*$/i.test(clean)) return {command:null,ask:true,phrase:clean};
+  if (question || safety || addressedFollowup || /^(?:say (?:that|it) again|what did you say)[.!?]*$/i.test(clean)) return {command:null,ask:true,phrase:clean};
   let command = matchCommand(clean);
   if (command === "pause" && !/^(?:pause(?: the workout)?|hold on|wait|stop(?: for a moment)?)[.!?]*$/i.test(clean)) command=null;
   if (command === "start" && !/^(?:start(?: the workout)?|begin(?: the workout)?|let's go)[.!?]*$/i.test(clean)) command=null;

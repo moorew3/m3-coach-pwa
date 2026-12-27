@@ -17,6 +17,10 @@ assert.equal(classify("Flex, don't pause"),null);
 assert.equal(classify("How do I start a cable punch?").ask,true);
 assert.equal(classify("What is next?").ask,true);
 assert.equal(classify("Say that again").ask,true);
+assert.equal(classify("Flex, and last time").ask,true);
+assert.equal(classify("Flex, repeat that").ask,true);
+assert.equal(classify("and last time",true),null);
+assert.equal(classify("Flex, repeat this exercise").command,"repeat");
 assert.equal(classify("I need to start dinner"),null);
 assert.equal(classify("I can't breathe").ask,true);
 for (const symptom of ["I have chest pressure","Shortness of breath","My ankle is swelling","I'm injured","My knee is hurting","I can’t breathe","Flex, set weight to 80 pounds, my ankle is swelling"]) {

@@ -120,3 +120,46 @@ test('in-flight restricted encouragement stays restricted when clearance changes
   resolve({status:'interpreted',intent:'technique',question:canonicalQuestions.technique});
   const answer=await pending;assert.equal(answer.via,'fallback');assert.match(answer.text,/recover|rest/i);assert.doesNotMatch(answer.text,/Drive elbows/);
 });
+
+test('context-aware read-only follow-ups refresh live values without sending private context',async()=>{
+  let calls=0,scope='run-a/row/set2/work';
+  let ctx={...context,nutrition:{...context.nutrition,targets:{protein:180,water:8}}};
+  const resolver=createCoachQuestionResolver({cancel(){},interpret:async()=>{calls++;return {status:'unknown'}}});
+  const ask=question=>resolver.answer({question,readContext:()=>ctx,allowModel:true,isCurrent:()=>true,scope});
+  assert.match((await ask('What is my protein target?')).text,/180 g/);
+  assert.match((await ask('And water?')).text,/Saved water target: 8 cups/);
+  assert.match((await ask('And how much have I logged?')).text,/3 cups of water/);
+  ctx={...ctx,nutrition:{...ctx.nutrition,water:5}};
+  assert.match((await ask('Say that again')).text,/5 cups of water/);
+  assert.match((await ask('Why?')).text,/entries you saved in Health/);
+  assert.match((await ask('How many reps?')).text,/8–10/);
+  assert.match((await ask('And last time?')).text,/65 lb actual load/);
+  assert.match((await ask('And how many did I actually do?')).text,/cannot reliably count/);
+  ctx={...ctx,camera:{active:true,confidence:.9,reps:4,kind:'reps'}};
+  assert.match((await ask('And now?')).text,/4 observed reps/);
+  ctx={...ctx,camera:{active:false}};
+  assert.match((await ask('Repeat')).text,/cannot reliably count/);
+  assert.match((await ask('And how many did I log?')).text,/No recorded rep count/);
+  ctx={...ctx,reps:'5'};
+  assert.match((await ask('Say that again')).text,/5 recorded reps/);
+  resolver.clearContext();
+  assert.match((await ask("Repeat")).text,/Which detail/);
+  assert.match((await ask("How many reps?")).text,/8–10/);
+  scope='run-a/row/set3/work';
+  assert.match((await ask('Repeat')).text,/Which detail/);
+  assert.match((await ask('How many reps?')).text,/8–10/);
+  ctx={...ctx,movementAllowed:false};
+  assert.match((await ask('Repeat')).text,/do not allow this workout to start/);
+  assert.equal(calls,0);
+});
+test('paired reply proves model response without accepting wrong pep-talk classification', async()=>{
+  for(const result of [{status:'interpreted',intent:'technique',question:'MODEL INJECTION'},{status:'unknown',modelResponded:true}]){
+    const resolver=createCoachQuestionResolver({cancel(){},interpret:async()=>result});
+    const answer=await resolver.answer({question:'Can you give me a quick pep talk?',readContext:()=>context,allowModel:true,isCurrent:()=>true,scope:'a'});
+    assert.equal(answer.via,'fallback');assert.equal(answer.modelResponded,true);
+    assert.doesNotMatch(answer.text,/Drive elbows back|MODEL INJECTION/);
+  }
+  const client=createLocalCoachClient(async(url)=>Response.json(url.includes('health')?{version:1,reachable:true,scope:'read-only-intent'}:{version:1,intent:'unknown',modelVerified:true}));
+  client.pair(token);assert.equal(await client.health(),true);
+  assert.deepEqual(await client.interpret('Unclear fitness question'),{status:'unknown',modelResponded:true});
+});
