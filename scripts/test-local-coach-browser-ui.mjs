@@ -210,9 +210,14 @@ try{
   const savedNutrition='JSON.parse(localStorage.getItem("arm-growth-tracker:v1")).nutrition['+JSON.stringify(prior)+']';
   await wait('location.pathname==="/nutrition" && '+dateField+'?.value==='+JSON.stringify(today)+' && !!'+foodBox);
   assert.equal(await ev(foodBox+'.disabled'),true);
-  const pickPrior=()=>click('[...document.querySelectorAll("[data-testid=nutrition-date-review] button")].find(b=>b.innerText.includes('+JSON.stringify(prior)+'))');
+  const priorRow='[...document.querySelectorAll("[data-testid=nutrition-date-review] button")].find(b=>b.innerText.includes('+JSON.stringify(prior)+'))';
+  const hydratedPrior=priorRow+'?.innerText.toLowerCase().includes("food partial") && '+priorRow+'?.innerText.toLowerCase().includes("water partial")';
+  // Health server markup exists before the app-store hydration effect. Wait
+  // for fixture-specific rendered evidence, not merely the date input.
+  await wait(hydratedPrior).catch(async error=>{console.log('Nutrition synthetic hydration diagnostic',await ev('JSON.stringify({date:'+dateField+'?.value,prior:'+priorRow+'?.innerText,seeded:sessionStorage.getItem("qa-nutrition-seeded"),stored:!!localStorage.getItem("arm-growth-tracker:v1")})'));throw error;});
+  const pickPrior=()=>click(priorRow);
   await pickPrior();
-  await wait(dateField+'.value==='+JSON.stringify(prior)+' && !'+foodBox+'.disabled && !'+waterBox+'.disabled');
+  await wait(dateField+'.value==='+JSON.stringify(prior)+' && !'+foodBox+'.disabled && !'+waterBox+'.disabled').catch(async error=>{console.log('Nutrition synthetic prior selection diagnostic',await ev('JSON.stringify({date:'+dateField+'?.value,foodDisabled:'+foodBox+'?.disabled,waterDisabled:'+waterBox+'?.disabled,prior:'+priorRow+'?.innerText})'));throw error;});
   await click(foodBox);await wait(savedNutrition+'.foodReviewed===true');
   await click(waterBox);await wait(savedNutrition+'.waterReviewed===true');
   await click('[...document.querySelectorAll("button")].find(b=>b.innerText.trim().toLowerCase()==="+1 cup")');
@@ -230,6 +235,7 @@ try{
   await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:fixtureId.identifier});
   await call('Page.reload',{ignoreCache:true});
   await wait('location.pathname==="/nutrition" && '+dateField+'?.value==='+JSON.stringify(today));
+  await wait(hydratedPrior);
   await pickPrior();await wait(dateField+'.value==='+JSON.stringify(prior));
   await wait('document.body.innerText.includes("Incomplete nutrition values") && '+foodBox+'.disabled');
   assert.equal(await ev(savedNutrition+'.entries.length'),2);
