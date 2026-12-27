@@ -192,6 +192,58 @@ try{
   assert.equal(await ev(`!!document.querySelector('[aria-label="Pause workout"]')`),false);
   console.log("PASS optional weak-point UI: restricted no-permission block, explicit recovery confirmation, exact approved movement loaded ready, no auto-start, no new record or AI request.");
 
+  // Review boxing skills while the synthetic movement profile remains restricted.
+  // No actual clip is downloaded by this fixture; it validates exact selection
+  // and watch/control wiring. Existing playback tests cover media separately.
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Training options")');
+  await wait('!!document.querySelector("[data-testid=flex-local-pairing]")');
+  await question("Teach me kickboxing");
+  await wait('!!document.querySelector("[data-testid=combat-study]")');
+  const lessonSelect=`document.querySelector('[aria-label="Combat lesson skill"]')`;
+  const lessonLoad='document.querySelector("[data-testid=load-combat-study]")';
+  assert.equal(await ev(lessonSelect+'.value'),'boxing-stance');
+  assert.equal(await ev(snapshot+'.workoutId'),'goal-v1:weak:Chest:chest-press');
+  await ev(`(()=>{const el=${lessonSelect};Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,'kick-front');el.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await wait('!'+lessonLoad+'?.disabled');
+  await click(lessonLoad);
+  await wait(snapshot+'.workoutId==="combat-study-v1:kick-front"');
+  const lesson=await ev(snapshot);
+  assert.equal(lesson.session.phase,'ready');
+  assert.equal(lesson.session.running,false);
+  assert.equal(lesson.session.workout.exercises.length,1);
+  assert.equal(lesson.session.workout.exercises[0].id,'kick-front');
+  assert.equal(lesson.session.workout.exercises[0].sets,3);
+  assert.equal(lesson.session.workout.exercises[0].seconds,40);
+  await wait('!!document.querySelector("[data-testid=watch-demo]")');
+  await click(`document.querySelector('[aria-label="Start workout"]')`);
+  await wait('document.body.innerText.includes("This workout is not permitted by your saved movement settings.")');
+  assert.equal(await ev(snapshot+'.session.running'),false);
+  assert.equal(await ev(snapshot+'.session.elapsedSeconds'),0);
+  assert.equal(await ev('localStorage.getItem("m3-flex:v2:workout-history:v1")'),null);
+  assert.deepEqual(await ev('JSON.parse(localStorage.getItem("m3-flex:physique-goal:v1"))'),{clearance:"restricted",priorities:[],approvedMovements:["chest-press"]});
+  assert.equal(await count(),0,"Lesson review must not call local model");
+  console.log("PASS combat lesson UI: conversation navigation without inference, exact original kick selected, ready only, matching watch controls, restricted Start blocked, unchanged clearance and empty history.");
+  // A paused synthetic session may be reviewed in-place, but neither skill
+  // nor original rotation may replace its elapsed work.
+  const paused=structuredClone(lesson);
+  paused.session.phase="work";paused.session.elapsedSeconds=15;paused.session.phaseSecondsLeft=25;paused.session.running=false;
+  const pausedFixture=await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{
+    window.__combatPausedFixture=1;
+    localStorage.setItem('m3-coach-v2-local-session-v1',JSON.stringify(${JSON.stringify(paused)}));
+  }catch{}`});
+  await call('Page.reload',{ignoreCache:true});
+  await wait('window.__combatPausedFixture===1 && '+ready+' && document.body.innerText.includes("0:15 elapsed")');
+  await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:pausedFixture.identifier});
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Training options")');
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText.trim().toLowerCase()==="boxing + kickboxing")');
+  await wait('!!document.querySelector("[data-testid=combat-study]")');
+  assert.equal(await ev(lessonLoad+'.disabled'),true);
+  assert.equal(await ev('[...document.querySelectorAll("[data-testid=combat-study] button")].find(b=>b.innerText==="Load original boxing rotation").disabled'),true);
+  assert.equal(await ev(snapshot+'.session.elapsedSeconds'),15);
+  assert.equal(await ev(snapshot+'.workoutId'),'combat-study-v1:kick-front');
+  console.log("PASS combat lesson reload and unfinished session protection: original lesson restored, paused time preserved, both replacement controls disabled.");
+
+
   // Nutrition history acceptance in the same intercepted disposable browser,
   // entirely synthetic entries, never the real owner's meal/health records.
   const today=new Date().toISOString().slice(0,10);

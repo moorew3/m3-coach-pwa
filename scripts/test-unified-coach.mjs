@@ -154,3 +154,50 @@ assert.match(reply("Nutrition update",{nutrition:incomplete}),/missing for today
 assert.match(reply("How many calories did I eat yesterday?",strength),/select the saved date/);
 assert.doesNotMatch(reply("How many calories did I eat yesterday?",strength),/700 calories/);
 console.log("PASS nutrition review: actual calendar window, no today/old/future or partial logs in reviewed patterns, independent food and water, invalid and unknown entries, changed-log invalidation, no false historic reply and no storage mutations.");
+
+// Single-skill lessons must reuse the exact original catalogue and approved
+// moving media. No extra prescriptions, fabricated drills, or voice-triggered
+// starts. The existing movement permission gate remains authoritative.
+const moduleUrl=async (path,replacements={})=>{
+  let text=await readFile(path,"utf8");
+  for (const [from,to] of Object.entries(replacements)) text=text.replace(from,to);
+  return "data:text/javascript;base64,"+Buffer.from(stripTypeScriptTypes(text)).toString("base64");
+};
+const catalogUrl=await moduleUrl("src/v2/catalog.ts");
+const {V2_WORKOUTS}=await import(catalogUrl);
+const identityUrl=await moduleUrl("src/data/coach-identity.ts",{'"./movement-cycle-review"':JSON.stringify(await moduleUrl("src/data/movement-cycle-review.ts"))});
+const {approvedCoachMedia}=await import(await moduleUrl("src/v2/approved-coach-media.ts",{'"@/data/coach-identity"':JSON.stringify(identityUrl)}));
+const {COMBAT_LESSON_GROUPS,COMBAT_STUDY_PREFIX,combatStudyExercise,buildCombatStudy,restoreCombatStudy,combatStudyRequest}=await import(await moduleUrl("src/v2/combat-study.ts",{'"./catalog"':JSON.stringify(catalogUrl)}));
+const originalCombat=V2_WORKOUTS.find(w=>w.id==="boxing-kickboxing");
+const unchangedCombat=JSON.stringify(originalCombat);
+const drillIds=COMBAT_LESSON_GROUPS.flatMap(g=>[...g.ids]);
+assert.equal(drillIds.length,10);
+assert.equal(new Set(drillIds).size,10);
+assert.deepEqual([...drillIds].sort(),originalCombat.exercises.map(e=>e.id).sort());
+for (const id of drillIds) {
+  const exercise=combatStudyExercise(id);
+  assert.deepEqual(exercise,originalCombat.exercises.find(e=>e.id===id));
+  const lesson=buildCombatStudy(id,e=>Boolean(approvedCoachMedia(e)));
+  if (approvedCoachMedia(exercise)) {
+    assert.ok(lesson,id);
+    assert.equal(lesson.exercises.length,1);
+    assert.deepEqual(lesson.exercises[0],exercise);
+    assert.deepEqual(restoreCombatStudy(lesson.id),lesson);
+  } else assert.equal(lesson,undefined);
+  assert.equal(buildCombatStudy(id,()=>false),undefined);
+}
+assert.ok(buildCombatStudy("boxing-jab",e=>Boolean(approvedCoachMedia(e))),"Actual reviewed jab media must exist");
+assert.ok(buildCombatStudy("kick-front",e=>Boolean(approvedCoachMedia(e))),"Actual reviewed front kick media must exist");
+assert.equal(restoreCombatStudy(COMBAT_STUDY_PREFIX+"invented-kick"),undefined);
+assert.equal(restoreCombatStudy("boxing-kickboxing"),undefined);
+assert.equal(buildCombatStudy("chest-press",()=>true),undefined);
+assert.equal(JSON.stringify(originalCombat),unchangedCombat);
+assert.deepEqual(combatStudyRequest("Hey Flex, teach me kickboxing!"),{id:"boxing-stance"});
+assert.deepEqual(combatStudyRequest("Show me the jab"),{id:"boxing-jab"});
+assert.deepEqual(combatStudyRequest("Teach me the front kick"),{id:"kick-front"});
+for (const phrase of ["Start kickboxing","My knee hurts, teach me kickboxing","How many rounds?","Can I kick today?","How do I do a jab?","Teach me anything"]) assert.equal(combatStudyRequest(phrase),undefined,phrase);
+assert.ok(handler.indexOf("if (safetyConcern(phrase))")<handler.indexOf("const combatRequest = combatStudyRequest(phrase)"));
+assert.ok(handler.indexOf("const combatRequest = combatStudyRequest(phrase)")<handler.indexOf("questionResolver.answer"));
+assert.match(route,/const canLoadCombatStudy=weakCanReplace && !cardioPreview && !safetyHold && !safetyHoldRef.current/);
+assert.match(route,/session.workout.id.startsWith\(COMBAT_STUDY_PREFIX\).*approvedCoachMedia/);
+console.log("PASS combat study: exact original skill catalogue and prescriptions, approved-demo gate, saved ID validation, narrow navigation, safety before routing, no original modifications.");
