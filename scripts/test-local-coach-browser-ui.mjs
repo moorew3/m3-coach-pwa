@@ -102,6 +102,16 @@ try{
   await ev('window.__fixture.health="ok";true');await pair(key);await wait(status+'?.includes("model not yet verified")');
   assert.equal(await ev('document.querySelector(\'[aria-label="Local gateway pairing key"]\')===null'),true);
   await question('How many reps and sets?');await wait('document.querySelector("[data-testid=flex-conversation-reply]")?.innerText.toLowerCase().includes("flex · answer")');assert.equal(await count(),0);
+  // The actual visible question path must not confuse prescribed reps with
+  // observed reps or call the classifier when there is no camera evidence.
+  assert.equal(await ev('document.querySelector("[data-testid=v2-camera-tracker]")?.dataset.cameraStatus'),'off');
+  await question('How many reps did I do?');
+  await wait('document.querySelector("[data-testid=flex-conversation-reply]")?.innerText.includes("cannot reliably count")');
+  assert.equal(await ev('!!document.querySelector("[data-testid=flex-marcus-reply]")'),false);
+  await question('How does my form look?');
+  await wait('document.querySelector("[data-testid=flex-conversation-reply]")?.innerText.includes("cannot reliably see your form")');
+  assert.equal(await count(),0);
+  console.log('PASS camera-off UI: actual count and form questions acknowledge missing camera evidence, no model request or recording.');
   await question('Can you give me a quick pep talk?');await wait('!!document.querySelector("[data-testid=flex-local-interpreted]")');await wait(status+'?.includes("model responded")');
   assert.equal(await count(),1);
   assert.equal(await ev('document.body.innerText.includes("RAW_MODEL_CANARY_NEVER_DISPLAY")'),false);

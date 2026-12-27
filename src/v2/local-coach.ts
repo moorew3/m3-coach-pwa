@@ -17,7 +17,7 @@ export type LocalCoachContext = {
   remainingSeconds?: number | null;
   cues?: readonly string[];
   dialogue?: readonly string[];
-  camera?: { active?: boolean; confidence?: number; reps?: number; cue?: string | null };
+  camera?: { active?: boolean; confidence?: number; reps?: number; kind?: "reps" | "punches" | "kicks"; cue?: string | null };
 };
 
 /** Read only the existing nutrition log. Never hydrate sync or write storage here.
@@ -183,6 +183,28 @@ export function localCoachReply(message: string, context: LocalCoachContext, onF
     return prior || "Ask me about your exercise, target, form cues or next movement.";
   if (/^\s*(flex[,. ]*)?(why|what do you mean)[?.!\s]*$/.test(q) && prior)
     return "My guidance is based on your current workout, not an assumption about your form. " + (context.cues?.[0] || "Use a controlled range and follow the prescribed target.");
+  // Explicit requests about actual/observed counts or personal form must be
+  // resolved before prescriptions, round summaries or generic technique.
+  const asksCount = /\b(?:count (?:my |the )?(?:rep(?:etition)?s?|punches|kicks)|how many (?:rep(?:etition)?s?|punches|kicks) (?:did i|have i|do you see|have you (?:seen|counted))|(?:my|actual|observed|camera) (?:rep|punch|kick) count)\b/.test(q);
+  const asksLogged = /\b(?:how many (?:rep(?:etition)?s?) (?:did i|have i) (?:log|record|logged|recorded)|(?:logged|recorded) (?:rep|repetition) count)\b/.test(q);
+  if (asksLogged) return context.reps && /^\d+$/.test(context.reps)
+    ? `This set has ${context.reps} recorded reps. That is the saved entry, not a camera estimate.`
+    : "No recorded rep count is available for this set.";
+  const asksForm = /\b(?:how (?:does|did|is|was) my (?:form|stance|guard|jab|cross|punch(?:es)?|kick(?:s)?)\b|how (?:am i|did i) (?:doing|do)\b|how do i look\b|did i (?:do|perform) (?:it|that|this) (?:right|well)|(?:is|was) my (?:form|stance|guard) (?:correct|good|okay|right)|(?:check|watch|assess|review) my (?:form|stance|guard)|can you see me)/.test(q);
+  if (asksCount || asksForm) {
+    const observation = context.camera;
+    const reliable = observation?.active && Number.isFinite(observation.confidence) &&
+      (observation.confidence ?? 0) >= 0.65 && (observation.confidence ?? 0) <= 1;
+    const askedKind = /\bpunch(?:es)?\b/.test(q) ? "punches" : /\bkick(?:s)?\b/.test(q) ? "kicks" : undefined;
+    const count = reliable && observation && (!askedKind || observation.kind === askedKind) && nonnegative(observation.reps) && Number.isSafeInteger(observation.reps)
+      ? `Camera estimate: ${observation.reps} observed ${observation.kind ?? "reps"} since tracking began or resumed.` : null;
+    if (asksCount) return count
+      ? count + " This may be partial; confirm your actual count before recording it."
+      : "I cannot reliably count your movements right now. A programmed target is not an observed count. Use your actual count.";
+    if (reliable && observation?.cue) return "The tracking system reports: " + observation.cue + " It cannot verify every aspect of your form.";
+    if (reliable) return "The camera has a current view but no reliable correction to report. That does not verify correct form or safety.";
+    return "I cannot reliably see your form right now. " + (context.cues?.join(" ") || "Follow the displayed movement instructions.");
+  }
   const combat = context.category === "boxing" || context.category === "kickboxing";
   const combatQuestion = /\b(?:mma|martial arts|boxing|kickboxing|shadowboxing|shadow boxing|heavy bag|jab|cross|uppercut|hook|rounds?)\b/.test(q);
   if (combatQuestion) {
@@ -211,11 +233,6 @@ export function localCoachReply(message: string, context: LocalCoachContext, onF
     return restReply(context);
   if (/too heavy|too light|weight|load|harder|easier|fatigue|tired/.test(q) || /\bhow much (?:am i|should i|will i) (?:lift|lifting)\b/.test(q))
     return (context.weight ? "Your logged target is " + context.weight + " pounds. " : "") + "Choose a manageable load that allows controlled reps. If you cannot maintain the prescribed form, reduce the load or stop. Change the target using the workout controls.";
-  if (/how.*(look|doing|form)|did i.*(right|well)|count.*rep/.test(q)){
-    if (context.camera?.active && (context.camera.confidence ?? 0) >= 0.65 && context.camera.cue)
-      return "The tracking system reports: " + context.camera.cue + " It cannot verify every aspect of your form.";
-    return "I cannot reliably see your form right now. " + (context.cues?.join(" ") || "Keep the movement controlled.");
-  }
   if (/motivat|encourag|give up|keep going/.test(q))
     return [
       "You showed up for yourself today. Take it one controlled repetition at a time.",
