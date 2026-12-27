@@ -153,7 +153,7 @@ try{
   // The owner requested optional weak-point work on rest days. No permission
   // change, automatic start, history write or local inference is allowed.
   await question("Let's work on my weaker body parts today");
-  await wait('!!document.querySelector("[aria-label=\"Weak-point muscle group\"]")');
+  await wait(`!!document.querySelector('[aria-label="Weak-point muscle group"]')`);
   const chooseChest=()=>ev(`(()=>{const el=document.querySelector('[aria-label="Weak-point muscle group"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,'Chest');el.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
   const weakLoad='document.querySelector("[data-testid=load-weak-point-review]")';
   const weakStatus='document.querySelector("[data-testid=weak-point-review-status]")?.innerText';
@@ -171,7 +171,7 @@ try{
   }catch{}`});
   await call('Page.navigate',{url:hosted+'/v2'});await wait(ready);
   await click('document.querySelector("[data-testid=weak-point-review] button")');
-  await wait('!!document.querySelector("[aria-label=\"Weak-point muscle group\"]")');
+  await wait(`!!document.querySelector('[aria-label="Weak-point muscle group"]')`);
   await chooseChest();
   await wait(weakStatus+'?.includes("Confirm you feel recovered")');
   assert.equal(await ev(weakLoad+'.disabled'),true);
@@ -189,7 +189,7 @@ try{
   assert.deepEqual(loaded.session.targetWeights,{});
   assert.deepEqual(await ev('JSON.parse(localStorage.getItem("m3-flex:physique-goal:v1"))'),{clearance:"restricted",priorities:[],approvedMovements:["chest-press"]});
   assert.equal(await ev('localStorage.getItem("m3-flex:v2:workout-history:v1")'),null);
-  assert.equal(await ev('!!document.querySelector("[aria-label=\"Pause workout\"]")'),false);
+  assert.equal(await ev(`!!document.querySelector('[aria-label="Pause workout"]')`),false);
   console.log("PASS optional weak-point UI: restricted no-permission block, explicit recovery confirmation, exact approved movement loaded ready, no auto-start, no new record or AI request.");
 
 } finally {
