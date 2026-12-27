@@ -146,6 +146,11 @@ try{
   await question('Where do I place my hands?');
   await wait('document.querySelector("[data-testid=flex-conversation-reply]")?.innerText.includes("Where do I place my hands?") && !document.querySelector("[data-testid=flex-local-interpreted]")');
   assert.equal(await count(),1,'Blocked exercise question must not reach model');
+  await wait('document.querySelector("[data-testid=flex-conversation-reply]")?.innerText.includes("do not allow this workout to start")');
+  await question('How do I do this?');
+  await wait('document.querySelector("[data-testid=flex-conversation-reply]")?.innerText.includes("How do I do this?") && document.querySelector("[data-testid=flex-conversation-reply]")?.innerText.includes("do not allow this workout to start")');
+  assert.equal(await count(),1);
+  assert.equal(await ev('!!document.querySelector("[data-testid=flex-marcus-reply]")'),false);
   assert.equal(await ev('JSON.parse(localStorage.getItem("m3-flex:physique-goal:v1")).clearance'),'restricted');
   assert.ok(await ev('document.body.innerText.includes("This workout is not permitted by your saved movement settings.")'));
   console.log('PASS restricted rest-day encouragement uses the paired interpreter; exercise question stays local, clearance unchanged and workout remains blocked.');

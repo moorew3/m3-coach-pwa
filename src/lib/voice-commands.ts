@@ -14,6 +14,7 @@ import { FLEX_NAME } from "@/lib/coach-persona";
 import { recordedCoachSpeechActive } from "@/v2/recorded-coach-player";
 import { coachReplySpeechActive } from "@/v2/coach-reply-speech";
 import { liveFlexSpeaking } from "@/v2/live-flex-bridge";
+import { safetyConcern } from "@/v2/premium-safety";
 
 export type VoiceCommand =
   | "start"
@@ -287,7 +288,7 @@ export function classifyRecognizedPhrase(phrase: string, coachAudioActive = fals
   const clean = raw.replace(wake, "").trim();
   if (!clean) return null;
   const question = soundsLikeAQuestion(clean);
-  const safety = /\b(?:hurts?|pain|numb(?:ness)?|dizz(?:y|iness)|faint(?:ing)?|can't breathe|cannot breathe)\b/i.test(clean);
+  const safety = safetyConcern(clean);
   if (!safety && !question && /\b(?:don't|do not|never|not yet|not now)\b/i.test(clean)) return null;
   if (question || safety || /^(?:say (?:that|it) again|what did you say)[.!?]*$/i.test(clean)) return {command:null,ask:true,phrase:clean};
   let command = matchCommand(clean);

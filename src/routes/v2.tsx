@@ -924,7 +924,7 @@ function V2Coach() {
           const next = session.workout.exercises[session.exerciseIndex + 1];
           const line = next ? `Next is ${next.name}.` : "That is the final movement.";
           setLiveCue(line);
-          if (voiceOn) {
+          if (voiceOn && presetAllowed()) {
             if ((session.workout.id === "weekly-fri" || session.workout.id.startsWith("weekly-fri:part-")) && next) {
               stopDetailedExerciseSpeech();
               void playFridayPremiumCue(next.motionKey).then((started) => {
@@ -1114,11 +1114,11 @@ function V2Coach() {
           setFlexThinking(false);
           if (voiceOn) {
             const part = marcusQuestionPart(phrase);
-            if (part && active() && !safetyHoldRef.current && exercise?.motionKey && hasMarcusTrainer(exercise.motionKey)) {
+            if (part && active() && presetAllowed() && !safetyHoldRef.current && exercise?.motionKey && hasMarcusTrainer(exercise.motionKey)) {
               pendingAnswerAudio.current = true;
               const started = await playMarcusTrainer(exercise.motionKey, part);
               if (active()) pendingAnswerAudio.current = false;
-              if (started && active() && !safetyHoldRef.current) {
+              if (started && active() && presetAllowed() && !safetyHoldRef.current) {
                 setReplyRecording({motionKey: exercise.motionKey, part});
                 setVoiceError(null);
                 return;
@@ -1874,8 +1874,8 @@ function V2Coach() {
                   </p>
                   {!flexThinking && modelInterpreted && <p data-testid="flex-local-interpreted" className="mt-2 text-xs text-white/60">Question interpreted locally · answer from Flex's recorded context.</p>}
                   {replyRecording && <p data-testid="flex-marcus-reply" className="mt-2 text-xs font-bold text-cyan-200">Approved Marcus recording · {replyRecording.part === "full" ? "full technique" : replyRecording.part}. The written answer is separate from the recording.</p>}
-                  {!flexThinking && lastCoachAnswer && voiceOn && replyRecording && (
-                    <button type="button" onClick={() => { setVoiceError(null); stopCoachReply(); stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusPreview(); void playMarcusTrainer(replyRecording.motionKey, replyRecording.part).then(started => { if (!started) setVoiceError("Marcus recording could not start. Your written answer is above."); }); }}
+                  {!flexThinking && lastCoachAnswer && voiceOn && replyRecording && presetAllowed() && (
+                    <button type="button" onClick={() => { if (!presetAllowed()) { setReplyRecording(null); return; } setVoiceError(null); stopCoachReply(); stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusPreview(); void playMarcusTrainer(replyRecording.motionKey, replyRecording.part).then(started => { if (!started) setVoiceError("Marcus recording could not start. Your written answer is above."); }); }}
                       aria-label="Replay Flex answer"
                       className="mt-3 min-h-10 rounded-lg border border-cyan-300/25 px-3 text-xs font-bold text-cyan-100">
                       Replay Marcus instruction

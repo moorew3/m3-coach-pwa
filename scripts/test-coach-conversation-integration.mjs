@@ -27,7 +27,8 @@ test('real opt-in browser-client/gateway HTTP; only original question is sent, d
     const res=await ask(q);assert.equal(res.via,'direct');assert.match(res.text,pattern);
   }
   for(const q of ['Tell me about sports news','Start the workout','Delete my workout record','Can you diagnose my muscle injury?','How can I change my exercise?'])assert.equal((await ask(q)).via,'direct');
-  assert.equal((await ask('Where do I place my hands?',true,()=>({...context,movementAllowed:false}))).via,'direct');
+  const blockedAnswer=await ask('Where do I place my hands?',true,()=>({...context,movementAllowed:false}));
+  assert.equal(blockedAnswer.via,'direct');assert.match(blockedAnswer.text,/do not allow this workout to start/);assert.doesNotMatch(blockedAnswer.text,/Drive elbows back/);
   assert.equal(classifierCalls,0);
   const motivation=await ask('Can you give me a quick pep talk?');assert.equal(motivation.via,'interpreted');assert.match(motivation.text,/controlled|progress|safe|rest/i);
   const technique=await ask('Where do I place my hands?');assert.equal(technique.via,'interpreted');assert.match(technique.text,/Drive elbows back/);
