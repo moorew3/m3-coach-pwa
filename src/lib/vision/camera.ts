@@ -67,6 +67,9 @@ export interface CamState {
   lastGesture: GestureId | null;
   lastGestureAt: number;
   fps: number;
+  /** Successful decoded pose-frame identity and monotonic observation time. */
+  poseFrameId: number;
+  poseFrameAt: number | null;
 }
 
 const blankCal: Calibration = {
@@ -97,6 +100,8 @@ const initial: CamState = {
   lastGesture: null,
   lastGestureAt: 0,
   fps: 0,
+  poseFrameId: 0,
+  poseFrameAt: null,
 };
 
 let cam: CamState = initial;
@@ -118,6 +123,8 @@ let hands: {
   close?: () => void;
 } | null = null;
 let raf = 0;
+let lastPoseVideoTime: number | null = null;
+let poseFrameSequence = 0;
 let analyzer: MoveAnalyzer | null = null;
 const reader = new GestureReader();
 let onGesture: ((g: GestureId) => void) | null = null;
@@ -142,6 +149,8 @@ export function cameraSupported(): boolean {
 /** Attach the <video> the component renders (also used as the model input). */
 export function attachVideo(el: HTMLVideoElement | null) {
   video = el;
+  lastPoseVideoTime = null;
+  set({ poseFrameAt: null });
   if (el && stream) el.srcObject = stream;
 }
 
@@ -317,7 +326,8 @@ export async function startCamera(
     set({ status: "unsupported", error: "This browser can't use the camera for tracking." });
     return;
   }
-  set({ status: "starting", error: null, calibrating: true });
+  lastPoseVideoTime = null;
+  set({ status: "starting", error: null, calibrating: true, poseFrameAt: null });
   let selectedDeviceId = requestedDeviceId;
   const openStream = (deviceId: string) => {
     const videoConstraints: MediaTrackConstraints = deviceId
@@ -405,11 +415,13 @@ export function stopCamera() {
   hands = null;
   analyzer = null;
   reader.reset();
+  lastPoseVideoTime = null;
   set({
     status: "off",
     activeDeviceId: "",
     landmarks: null,
     metrics: null,
+    poseFrameAt: null,
     calibration: blankCal,
     calibrating: false,
     gestureSeen: null,
@@ -418,7 +430,7 @@ export function stopCamera() {
 
 export function setPattern(pattern: PatternId | null) {
   analyzer = pattern ? new MoveAnalyzer(pattern) : null;
-  set({ pattern, metrics: pattern ? emptyMetrics(pattern) : null });
+  set({ pattern, metrics: pattern ? emptyMetrics(pattern) : null, poseFrameAt: null });
 }
 
 /** Start a fresh rep count (called at the start of each set). */
@@ -433,12 +445,24 @@ export function setOverlayOn(on: boolean) {
   set({ overlayOn: on });
 }
 export function setCalibrating(on: boolean) {
-  set({ calibrating: on });
+  set({ calibrating: on, poseFrameAt: null });
 }
 
 /** Snapshot of the current set's tracking, for the workout record. */
 export function metricsSnapshot(): MoveMetrics | null {
   return cam.metrics && cam.metrics.confidence > 0 ? cam.metrics : null;
+}
+
+/** Synchronous read-only gate for V2's transient observations. */
+export function cameraFrameSnapshot() {
+  const track = stream?.getVideoTracks()[0];
+  return {
+    frameId: cam.poseFrameId,
+    frameAt: cam.poseFrameAt,
+    live: cam.status === "live" && typeof document !== "undefined" && !document.hidden && !!video && !video.paused && video.readyState >= 2 &&
+      !!track && track.readyState === "live" && track.enabled && !track.muted,
+    calibrated: cam.calibration.ready && !cam.calibrating,
+  };
 }
 
 const POSE_EVERY = 80; // ms  → ~12 fps
@@ -451,16 +475,28 @@ let fpsAt = 0;
 function loop() {
   raf = requestAnimationFrame(loop);
   const el = video;
-  if (!el || el.readyState < 2) return;
   const now = performance.now();
+  const track = stream?.getVideoTracks()[0];
+  // A stopped, frozen, hidden or disconnected feed is not a new observation.
+  if (!el || el.paused || el.readyState < 2 || !track || track.readyState !== "live" ||
+      !track.enabled || track.muted || (cam.poseFrameAt !== null && now - cam.poseFrameAt > 1200)) {
+    if (cam.poseFrameAt !== null) {
+      analyzer = cam.pattern ? new MoveAnalyzer(cam.pattern) : null;
+      set({ landmarks: null, metrics: null, poseFrameAt: null, calibration: blankCal });
+    }
+    if (!el || el.paused || el.readyState < 2 || !track || track.readyState !== "live" || !track.enabled || track.muted) return;
+  }
   const wall = Date.now();
 
-  if (pose && now - lastPose >= POSE_EVERY) {
+  if (pose && now - lastPose >= POSE_EVERY && el.currentTime !== lastPoseVideoTime) {
     lastPose = now;
+    lastPoseVideoTime = el.currentTime;
     let out: PoseOut | null = null;
     try {
       out = pose.detectForVideo(el, now) as PoseOut;
     } catch {
+      analyzer = cam.pattern ? new MoveAnalyzer(cam.pattern) : null;
+      set({ landmarks: null, metrics: null, poseFrameAt: null, calibration: blankCal });
       return;
     }
     const lm = out?.landmarks?.[0] ?? null;
@@ -472,7 +508,7 @@ function loop() {
     }
     const cal = calibrate(lm);
     const metrics = analyzer ? analyzer.push(lm, wall) : null;
-    set({ landmarks: lm, calibration: cal, metrics });
+    set({ landmarks: lm, calibration: cal, metrics, poseFrameId: ++poseFrameSequence, poseFrameAt: now });
     if (metrics?.cue && !cam.calibrating) onCue?.(metrics.cue, metrics);
   }
 

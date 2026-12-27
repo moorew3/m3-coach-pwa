@@ -16,14 +16,14 @@ import { buildPermittedSession, restoreGoalSession, buildWeakPointReview, WEAK_P
 import { COMBAT_LESSON_GROUPS, COMBAT_STUDY_PREFIX, combatStudyExercise, buildCombatStudy, restoreCombatStudy, combatStudyRequest } from "@/v2/combat-study";
 import type { GoalArea } from "@/v2/physique-recommendations";
 import { coachMotionFor, COACH_REFERENCE } from "@/data/coach-identity";
-import type { BoxingSnapshot, BoxingStance } from "@/v2/boxing-form";
+import type { BoxingStance } from "@/v2/boxing-form";
 import { localCoachReply, readLocalNutrition, type LocalCoachContext } from "@/v2/local-coach";
 import { createLocalCoachClient, FLEX_LOCAL_ORIGIN, localHealthMessage } from "@/v2/local-model-client";
 import { createCoachQuestionResolver } from "@/v2/local-coach-conversation";
 import { FLEX_NAME, FLEX_VOICE_NAME } from "@/lib/coach-persona";
 import { useCoachSpeaking } from "@/lib/coach-voice";
-import { metricsSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
-import { patternFor } from "@/lib/vision/patterns";
+import { cameraFrameSnapshot, startCamera, stopCamera } from "@/lib/vision/camera";
+import { currentCameraEvidence, type CameraEvidence } from "@/v2/camera-evidence";
 import {
   repsIn, setCommandHandler, setConversationHandler, startListening,
   stopListening, submitCoachConversation, useVoiceControl, voiceControlAvailable, weightIn,
@@ -313,10 +313,15 @@ function V2Coach() {
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [boxingStance, setBoxingStance] = useState<BoxingStance>("orthodox");
   const [roundFeedback, setRoundFeedback] = useState<string | null>(null);
-  const latestBoxing = useRef<BoxingSnapshot | null>(null);
+  const latestCameraEvidence = useRef<CameraEvidence | null>(null);
+  const lastCameraCue = useRef<string | null>(null);
+  const cameraTrackingKey = JSON.stringify([runId.current, workout.id, session.exerciseIndex, session.setIndex, session.phase, session.running, boxingStance]);
+  const cameraContext = useRef<{key: string; permitted: () => boolean}>({key:cameraTrackingKey, permitted:()=>false});
+  cameraContext.current = {key:cameraTrackingKey, permitted:()=>session.running && session.phase === "work" && presetAllowed()};
+  const readCameraEvidence = () => currentCameraEvidence(latestCameraEvidence.current,
+    cameraContext.current.key, cameraFrameSnapshot(), cameraContext.current.permitted(), performance.now());
   const lastDirectedCue = useRef("");
   const coachingClock = useRef({ key: "", start: 0, last: "" });
-  const lastSpokenFeedback = useRef({ text: "", at: 0 });
   const coachTalkBusy = useRef(false);
   const [flexThinking, setFlexThinking] = useState(false);
   const coachDialogue = useRef<string[]>([]);
@@ -404,7 +409,18 @@ function V2Coach() {
     liveFlexSpeaking,
     () => false,
   );
-  const receiveBoxing = useCallback((snapshot: BoxingSnapshot) => { latestBoxing.current = snapshot; }, []);
+  const receiveObservation = useCallback((observed: CameraEvidence | null) => {
+    latestCameraEvidence.current = observed;
+    const current = readCameraEvidence();
+    if (current?.cue) {
+      lastCameraCue.current = current.cue;
+      setLiveCue(current.cue);
+    } else if (!current && lastCameraCue.current) {
+      const oldCue = lastCameraCue.current;
+      lastCameraCue.current = null;
+      setLiveCue(previous => previous === oldCue ? "Camera observation unavailable. Follow your approved workout controls." : previous);
+    }
+  }, []);
   const reportRound = useCallback((report: string) => { setRoundFeedback(report); }, []);
 
   useEffect(() => {
@@ -619,42 +635,19 @@ function V2Coach() {
   const allowReuseLoad = session.phase==="ready" && !session.running && !safetyHold &&
     historyReadable && loadReview.previousLoad!==null && presetAllowed();
 
-  const giveFeedback = useCallback(
-    (cue: string) => {
-      setLiveCue(cue);
-      const now = Date.now();
-      if (!voiceOn || !session.running || cue === lastSpokenFeedback.current.text ||
-          now - lastSpokenFeedback.current.at < 12_000 || recordedCoachAudioBusy() ||
-          (typeof window !== "undefined" && window.speechSynthesis?.speaking)) return;
-      if (speakDetailedExercise(cue)) lastSpokenFeedback.current = { text: cue, at: now };
-    },
-    [voiceOn, session.running],
-  );
-
-  const captureReps = useCallback(
-    (reps: number) => {
-      const current = session.workout.exercises[session.exerciseIndex];
-      if (current?.category !== "strength") return;
-      dispatch({
-        type: "set-reps", exerciseId: current.id,
-        setIndex: session.setIndex, reps,
-      });
-      setLiveCue(`Captured ${reps} camera reps. Confirm your form and complete the set.`);
-    },
-    [session.exerciseIndex, session.setIndex, session.workout],
-  );
+  const captureReps = (evidence: CameraEvidence) => {
+    const observed = readCameraEvidence();
+    if (!observed || observed.frameId !== evidence.frameId || observed.kind !== "reps" ||
+        exercise?.category !== "strength") return;
+    dispatch({
+      type: "set-reps", exerciseId: exercise.id,
+      setIndex: session.setIndex, reps: observed.count,
+    });
+    setLiveCue(`Captured ${observed.count} observed reps. Confirm the count before completing the set.`);
+  };
 
   useEffect(() => {
-    if (session.phase === "work" && session.running) {
-      setRoundFeedback(null);
-      // A new strength or kick-only drill must not inherit an earlier boxer
-      // observation, which could silence its own rest instructions.
-      const trackedBoxing = [
-        "boxingStance", "jab", "cross", "jabCross",
-        "boxingCombination", "defensiveReset", "guardReset",
-      ].includes(exercise?.motionKey ?? "");
-      if (!trackedBoxing) latestBoxing.current = null;
-    }
+    if (session.phase === "work" && session.running) setRoundFeedback(null);
   }, [session.phase, session.running, session.setIndex, session.exerciseIndex, exercise?.motionKey]);
 
   // This runs only when the session enters a new phase or set, never per camera
@@ -855,14 +848,8 @@ function V2Coach() {
             setLiveCue("You are already between sets. The workout will continue automatically.");
             return;
           }
-          const observed = metricsSnapshot();
-          if (exercise?.category === "strength" &&
-              observed && observed.confidence >= 0.65 && observed.reps > 0) {
-            dispatch({
-              type: "set-reps", exerciseId: exercise.id,
-              setIndex: session.setIndex, reps: observed.reps,
-            });
-          }
+          // Completing a set is not consent to overwrite recorded reps with an
+          // estimated, possibly partial camera count. Explicit capture is separate.
           dispatch({ type: "complete-set" });
           setLiveCue("Set complete. Keep moving with the coach.");
           return;
@@ -894,7 +881,7 @@ function V2Coach() {
           return;
         case "cameraOn":
           setAdvanced(true);
-          void startCamera(patternFor(exercise?.motionKey) ?? patternFor(exercise?.id));
+          void startCamera(null);
           return;
         case "cameraOff":
           stopCamera();
@@ -967,9 +954,7 @@ function V2Coach() {
       }
     });
     const readContext = (): LocalCoachContext => {
-      const metrics = metricsSnapshot();
-      const boxer = exercise?.category === "boxing" ? latestBoxing.current : null;
-      const boxerReliable = Boolean(boxer && boxer.confidence >= 0.65);
+      const observed = readCameraEvidence();
       const currentResult = exercise ? session.setResults[exercise.id]?.[session.setIndex] : undefined;
       const dialogueBefore = coachDialogue.current.slice(-8);
       const next = session.workout.exercises[session.exerciseIndex + 1];
@@ -997,12 +982,10 @@ function V2Coach() {
         cues: exercise?.cues,
         restSeconds: exercise?.restSeconds,
         remainingSeconds: session.phaseSecondsLeft,
-        camera: {
-          active: Boolean((metrics && metrics.confidence >= 0.55) || boxerReliable),
-          confidence: boxerReliable ? boxer!.confidence : metrics?.confidence,
-          reps: boxerReliable ? boxer!.leadPunches + boxer!.rearPunches : metrics?.reps,
-          cue: boxerReliable ? boxer!.lastCorrection : metrics?.cue,
-        },
+        camera: observed ? {
+          active: true, confidence: observed.confidence, reps: observed.count,
+          kind: observed.kind, cue: observed.cue,
+        } : {active:false},
       };
     };
     readCurrentCoachContext.current = readContext;
@@ -1684,10 +1667,11 @@ function V2Coach() {
               <p className="mb-2 text-sm font-bold">Optional movement tracking</p>
             <V2TrainingCamera
               session={session}
-              onCue={giveFeedback}
+              trackingKey={cameraTrackingKey}
+              permitted={presetAllowed()}
+              onObservation={receiveObservation}
               onRepCapture={captureReps}
               stance={boxingStance}
-              onBoxingSnapshot={receiveBoxing}
               onRoundSummary={reportRound}
             />
             </section>

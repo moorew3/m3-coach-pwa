@@ -96,6 +96,65 @@ assert.match(reply("What is next?",{next:"Chest press"}),/Next is Chest press/);
 assert.match(reply("Encourage me",strength),/safe|controlled|progress|rest/i);
 
 
+// Camera answers are evidence, never targets or technique certification.
+const visible = {...strength, phase:"work",camera:{active:true,confidence:0.9,reps:4,kind:"reps",cue:"Keep your elbows steadier."}};
+assert.match(reply("How many reps did I do?",visible),/4 observed reps/);
+assert.doesNotMatch(reply("How many reps did I do?",visible),/Cable row: 10/);
+assert.match(reply("How many reps?",visible),/Cable row: 10/);
+assert.match(reply("How many reps did I log?",{...visible,reps:"6"}),/6 recorded reps/);
+assert.match(reply("How many reps did I log?",visible),/No recorded rep count/);
+assert.match(reply("How many reps have I done?",{...visible,camera:{active:false}}),/cannot reliably count/);
+assert.match(reply("How many reps did I do?",{...visible,camera:{...visible.camera,reps:0}}),/0 observed reps/);
+assert.match(reply("How many punches did I throw?",visible),/cannot reliably count/);
+assert.match(reply("How does my form look?",visible),/tracking system reports: Keep your elbows steadier/);
+assert.match(reply("How does my form look?",{...visible,camera:{...visible.camera,cue:null}}),/does not verify correct form/);
+assert.match(reply("How does my jab look?",{...combat,camera:{active:true,confidence:.9,kind:"punches",reps:3,cue:"Return to guard."}}),/tracking system reports: Return to guard/);
+assert.match(reply("How many kicks did I do?",{...combat,camera:{active:true,confidence:.9,kind:"kicks",reps:2,cue:null}}),/2 observed kicks/);
+assert.match(reply("How many punches did I throw?",{...combat,camera:{active:true,confidence:.4,kind:"punches",reps:30}}),/cannot reliably count/);
+assert.match(reply("How many reps did I do?",{...visible,movementAllowed:false}),/do not allow this workout to start/);
+
+const evidenceSource = await readFile("src/v2/camera-evidence.ts","utf8");
+const {currentCameraEvidence, freshCameraFrame}=await import("data:text/javascript;base64,"+Buffer.from(stripTypeScriptTypes(evidenceSource)).toString("base64"));
+const frame = {frameId:42,frameAt:1000,live:true,calibrated:true};
+const observation = {key:"run:row:1",frameId:42,kind:"reps",confidence:.85,count:4,cue:"Keep your elbows steadier."};
+const check = (obs=observation,key=observation.key,f=frame,allowed=true,now=1100)=>currentCameraEvidence(obs,key,f,allowed,now);
+assert.deepEqual(check(),observation);
+for (const f of [{...frame,frameId:43},{...frame,frameAt:null},{...frame,live:false},{...frame,calibrated:false}]) assert.equal(check(observation,observation.key,f),null);
+assert.equal(check(observation,"run:row:2"),null);
+assert.equal(check(observation,observation.key,frame,false),null);
+assert.equal(check(observation,observation.key,frame,true,2201),null);
+assert.equal(check(observation,observation.key,frame,true,999),null);
+assert.equal(check({...observation,confidence:NaN}),null);
+assert.equal(check({...observation,confidence:0.64}),null);
+assert.equal(check({...observation,count:-1}),null);
+assert.equal(check({...observation,count:1.5}),null);
+assert.equal(freshCameraFrame(frame,2200),true);
+
+const analyzerSource = await readFile("src/lib/vision/analysis.ts","utf8");
+const {MoveAnalyzer}=await import("data:text/javascript;base64,"+Buffer.from(stripTypeScriptTypes(analyzerSource)).toString("base64"));
+const curl = (degrees,hide=false) => {
+  const lm=Array.from({length:33},()=>({x:.5,y:.5,visibility:1}));
+  const radians=degrees*Math.PI/180;
+  for (const [shoulder,elbow,wrist,x] of [[11,13,15,.4],[12,14,16,.6]]) {
+    lm[shoulder]={x,y:.3,visibility:1};
+    lm[elbow]={x,y:.5,visibility:1};
+    lm[wrist]={x:x+.15*Math.sin(radians),y:.5-.15*Math.cos(radians),visibility:hide&&wrist===15?.1:1};
+  }
+  return lm;
+};
+const analyze = new MoveAnalyzer("curl");
+let t=100000;
+const sample=(angle,hidden=false)=>analyze.push(curl(angle,hidden),t+=250);
+sample(175);sample(120);sample(50);sample(90);
+assert.equal(sample(175).reps,1,"fully observed curl counted");
+sample(120);sample(50);sample(90,true);
+assert.equal(sample(175).reps,1,"occluded return must not finish a rep");
+sample(120,true);sample(50,true);sample(90,true);assert.equal(sample(175,true).reps,1,"hidden wrist must not count reps");
+sample(50);sample(90);assert.equal(sample(175).reps,1,"reacquisition mid-rep cannot finish it");
+sample(120);sample(50);sample(90);assert.equal(sample(175).reps,2,"fully observed next rep counts");
+assert.equal(analyze.push(null,t+250).confidence,0);
+console.log("PASS active camera evidence: fresh exact interval/frame, stop, stale, calibration, permission and confidence gates; distinct observed/recorded/target counts; complete visible cycles only.");
+
 // Explicit time/load paraphrases must select the correct recorded context;
 // a missing fact cannot be converted into a fabricated zero or a target.
 const timed = {...strength, phase:"work", remainingSeconds:27,next:"Chest press"};
@@ -122,6 +181,17 @@ assert.match(contextBuilder,/readLocalNutrition\(window.localStorage\)/);
 assert.match(contextBuilder,/category: exercise\?\.category/);
 assert.match(contextBuilder,/prescribedSeconds: exercise\?\.seconds/);
 assert.match(contextBuilder,/movementAllowed: presetAllowed\(\)/);
+assert.match(contextBuilder,/const observed = readCameraEvidence\(\)/);
+assert.match(route,/trackingKey=\{cameraTrackingKey\}/);
+const completeSetHandler=route.slice(route.indexOf('case "completeSet":'),route.indexOf('case "next":'));
+assert.doesNotMatch(completeSetHandler,/set-reps|metricsSnapshot/);
+const cameraSource=await readFile("src/lib/vision/camera.ts","utf8");
+const cameraUi=await readFile("src/v2/training-camera.tsx","utf8");
+assert.match(cameraSource,/el.currentTime !== lastPoseVideoTime/);
+assert.match(cameraSource,/poseFrameAt: null/);
+assert.match(cameraUi,/cam.poseFrameId <= lastFrame.current/);
+assert.match(cameraUi,/setPattern\(tracking \? pattern : null\)/);
+assert.match(cameraUi,/currentCameraEvidence\(evidence, trackingKey, cameraFrameSnapshot\(\), activeWork, performance.now\(\)\)/);
 assert.match(contextBuilder,/historyReadable && lastStrength && lastSet/);
 assert.match(handler,/if \(safetyHoldRef.current\) return;/);
 assert.match(handler,/marcusQuestionPart\(phrase\)/);

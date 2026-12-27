@@ -211,27 +211,30 @@ export class MoveAnalyzer {
   /** @returns a fresh metrics snapshot (never throws on bad input). */
   push(lm: LM[] | null, now = Date.now()): MoveMetrics {
     const s = this.spec;
-    if (!lm || lm.length < 29) {
+    // Reject weak or non-finite required landmarks BEFORE advancing any
+    // rep phase. A disappearance cannot join two halves of an unobserved rep.
+    const seen = lm && lm.length >= 29 ? s.needs.map(i => {
+      const point = lm[i];
+      return point && Number.isFinite(point.x) && Number.isFinite(point.y) &&
+        Number.isFinite(point.visibility) ? Math.max(0, Math.min(1, point.visibility!)) : 0;
+    }) : [];
+    this.conf = seen.length ? Math.min(...seen) : 0;
+    const aL = lm && this.conf >= 0.65 ? s.side(lm, false) : null;
+    const aR = lm && this.conf >= 0.65 ? s.side(lm, true) : null;
+    if (!lm || this.conf < 0.65 || aL === null || aR === null || !Number.isFinite(aL) || !Number.isFinite(aR)) {
       this.conf = 0;
-      return this.snapshot(now, null);
-    }
-    const seen = s.needs.map((i) => vis(lm[i]));
-    this.conf = seen.reduce((a, b) => a + b, 0) / seen.length;
-    const weak = Math.min(...seen) < 0.4;
-
-    const aL = s.side(lm, false);
-    const aR = s.side(lm, true);
-    if (aL !== null) this.step(this.left, aL, now);
-    if (aR !== null) this.step(this.right, aR, now);
-
-    const both = [aL, aR].filter((v): v is number => v !== null);
-    this.angleNow = both.length ? both.reduce((a, b) => a + b, 0) / both.length : 0;
-    this.symNow = aL !== null && aR !== null ? Math.max(0, 1 - Math.abs(aL - aR) / 60) : null;
-
-    if (weak || this.conf < 0.55) {
       if (!this.lowSince) this.lowSince = now;
+      this.left = {...blankSide(), reps:this.left.reps, romSum:this.left.romSum, lastRom:this.left.lastRom};
+      this.right = {...blankSide(), reps:this.right.reps, romSum:this.right.romSum, lastRom:this.right.lastRom};
+      this.angleNow = 0;
+      this.symNow = null;
+      this.goodStreak = this.shallowStreak = this.fastStreak = this.guardMiss = 0;
       return this.snapshot(now, null);
     }
+    this.step(this.left, aL, now);
+    this.step(this.right, aR, now);
+    this.angleNow = (aL + aR) / 2;
+    this.symNow = Math.max(0, 1 - Math.abs(aL - aR) / 60);
     this.lowSince = 0;
     return this.snapshot(now, this.judge(lm, now));
   }
@@ -249,7 +252,8 @@ export class MoveAnalyzer {
     const extended = s.contractedIsLow ? angle >= s.open : angle <= s.deep;
 
     if (st.phase === "idle") {
-      st.phase = extended ? "top" : "lowering";
+      if (!extended) return; // require a visible starting position after a gap
+      st.phase = "top";
       st.extreme = angle;
       st.startAngle = angle;
       st.start = now;
