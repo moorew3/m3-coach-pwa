@@ -64,20 +64,27 @@ try{
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{
     sessionStorage.setItem('m3-v2-entrance-seen','1');
     localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'cleared',priorities:[],approvedMovements:[]}));
-    const fixture=window.__fixture={calls:[],health:'ok',intent:'ok',aborts:0};
+    const fixture=window.__fixture={calls:[],health:'ok',intent:'ok',voice:'ok',voicePilot:false,aborts:0};
     const native=window.fetch.bind(window);
     window.fetch=async (input,opts={})=>{
       const url=typeof input==='string'?input:input.url;
       if(!url.startsWith('http://127.0.0.1:17884/'))return native(input,opts);
       const key=new Headers(opts.headers).get('Authorization');
       fixture.calls.push({url,method:opts.method||'GET',body:opts.body||null,authorized:key==='Bearer '+${JSON.stringify(key)},credentials:opts.credentials,cache:opts.cache});
-      const type=url.endsWith('/health')?'health':'intent';
+      const type=url.endsWith('/health')?'health':url.endsWith('/voice-pilot')?'voice':'intent';
       const mode=fixture[type];
       if(mode==='stall')return new Promise((resolve,reject)=>{opts.signal.addEventListener('abort',()=>{fixture.aborts++;reject(new DOMException('Cancelled','AbortError'))},{once:true});});
       if(key!=='Bearer '+${JSON.stringify(key)}||mode==='auth')return new Response('{}',{status:401});
       if(mode==='busy')return new Response('{}',{status:429});
       if(mode==='offline')return new Response('{}',{status:503});
-      if(type==='health')return Response.json({version:1,reachable:true,scope:'read-only-intent'});
+      if(type==='health')return Response.json({version:1,reachable:true,scope:'read-only-intent',freeVoicePilot:fixture.voicePilot});
+      if(type==='voice'){
+        const bytes=new Uint8Array(44+4800);const v=new DataView(bytes.buffer);
+        for(const [offset,word] of [[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']])for(let i=0;i<4;i++)bytes[offset+i]=word.charCodeAt(i);
+        v.setUint32(4,bytes.length-8,true);v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+        v.setUint32(24,24000,true);v.setUint32(28,48000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);v.setUint32(40,4800,true);
+        return new Response(bytes,{headers:{'Content-Type':'audio/wav'}});
+      }
       return Response.json({version:1,modelVerified:true,intent:mode==='unknown'?'unknown':'encouragement',text:'RAW_MODEL_CANARY_NEVER_DISPLAY'});
     };
   }catch{}`});
@@ -101,6 +108,30 @@ try{
   assert.equal(await count(),0);
   await ev('window.__fixture.health="ok";true');await pair(key);await wait(status+'?.includes("model not yet verified")');
   assert.equal(await ev('document.querySelector(\'[aria-label="Local gateway pairing key"]\')===null'),true);
+  // Older gateway must not show a cloud voice test. A newer, explicitly
+  // configured gateway advertises the capability, but does not request audio
+  // until the user clicks. Fixture returns a synthetic silent WAV.
+  const generate='document.querySelector("[data-testid=flex-test-generated-marcus]")';
+  const play='document.querySelector("[data-testid=flex-play-generated-marcus]")';
+  const voices=()=>ev('window.__fixture.calls.filter(x=>x.url.endsWith("/voice-pilot")).length');
+  assert.equal(await ev('!!'+generate),false);
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Disconnect local AI")');
+  await ev('window.__fixture.voicePilot=true;true');await pair(key);await wait('!!'+generate);
+  assert.equal(await voices(),0);
+  await click(generate);await wait('!!'+play);
+  assert.equal(await voices(),1);
+  assert.deepEqual(await ev('JSON.parse(window.__fixture.calls.find(x=>x.url.endsWith("/voice-pilot")).body)'),{confirmFreeVoiceTest:true});
+  // A disconnect discards captured audio and the UI never exposes it off-pair.
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Disconnect local AI")');
+  await wait(status+'?.includes("Not connected")');assert.equal(await ev('!!'+play),false);
+  await pair(key);await wait('!!'+generate);await ev('window.__fixture.voice="stall";true');
+  await click(generate);await wait('window.__fixture.calls.filter(x=>x.url.endsWith("/voice-pilot")).length===2');
+  await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Disconnect local AI")');
+  await wait('window.__fixture.aborts===2');assert.equal(await ev('!!'+play),false);
+  await ev('window.__fixture.voicePilot=false;window.__fixture.voice="ok";true');
+  await pair(key);await wait(status+'?.includes("model not yet verified")');
+  assert.equal(await ev('!!'+generate),false);assert.equal(await voices(),2);
+  console.log('PASS fixed generated-voice pilot: hidden for legacy gateway, explicit opt-in, synthetic WAV buffered for separate playback, disconnect clears and aborts, no personal text in request.');
   await question('How many reps and sets?');await wait('document.querySelector("[data-testid=flex-conversation-reply]")?.innerText.toLowerCase().includes("flex · answer")');assert.equal(await count(),0);
   // The actual visible question path must not confuse prescribed reps with
   // observed reps or call the classifier when there is no camera evidence.
@@ -131,7 +162,7 @@ try{
   // A safety report cancels a pending ordinary response and never sends symptoms.
   await ev('window.__fixture.intent="stall";true');const before=await count();await question('Can you give me a quick pep talk?');await wait('window.__fixture.calls.filter(x=>x.url.endsWith("/intent")).length==='+String(before+1));
   await question('I have chest pain');await wait('document.body.innerText.includes("Workout paused for safety")');
-  assert.equal(await count(),before+1);await wait('window.__fixture.aborts===2');
+  assert.equal(await count(),before+1);await wait('window.__fixture.aborts===3');
   assert.ok(await ev('document.body.innerText.includes("seek emergency medical help")'));
   assert.ok(await ev('Object.entries(localStorage).concat(Object.entries(sessionStorage)).every(([k,v])=>!String(v).includes('+JSON.stringify(key)+'))'));
   await click('[...document.querySelectorAll("button")].find(b=>b.innerText==="Disconnect local AI")');await wait(status+'?.includes("Not connected")');
