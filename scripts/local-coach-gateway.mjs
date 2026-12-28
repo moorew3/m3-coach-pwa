@@ -1,9 +1,10 @@
 import http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { createMarcusFreePilot } from './marcus-free-voice-pilot.mjs';
 
 // An extension of the existing owned M3-FLEX LocalAgent, not a second coach.
-// The model interprets a question; it cannot speak, execute tools, change data,
+// The model interprets a question; it cannot synthesize arbitrary speech, execute tools, change data,
 // determine exercise clearance or supply authoritative health advice.
 export const ORIGIN = 'https://m3-coach-v2-visual-production.up.railway.app';
 export const PORT = 17884;
@@ -80,7 +81,7 @@ async function body(req, res) {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { send(res, 400, {error:'invalid-json'}); }
 }
 
-export function createGateway({ token = randomBytes(32).toString('hex'), classify = localClassifier(), timeoutMs = 25000 } = {}) {
+export function createGateway({ token = randomBytes(32).toString('hex'), classify = localClassifier(), timeoutMs = 25000, voicePilot = createMarcusFreePilot() } = {}) {
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('Invalid pairing token');
   let busy = false;
   const server = http.createServer(async (req, res) => {
@@ -89,7 +90,7 @@ export function createGateway({ token = randomBytes(32).toString('hex'), classif
     res.setHeader('Access-Control-Allow-Origin', ORIGIN);
     res.setHeader('Vary', 'Origin, Access-Control-Request-Headers, Access-Control-Request-Method');
     if (req.method === 'OPTIONS') {
-      if (!['/v1/health','/v1/intent'].includes(req.url ?? '')) return send(res,404,{error:'not-found'});
+      if (!['/v1/health','/v1/intent','/v1/voice-pilot'].includes(req.url ?? '')) return send(res,404,{error:'not-found'});
       res.writeHead(204, {
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
         'Access-Control-Allow-Headers': 'Authorization, Content-Type',
@@ -98,7 +99,28 @@ export function createGateway({ token = randomBytes(32).toString('hex'), classif
       }); return res.end();
     }
     if (!allowedToken(req.headers.authorization, token)) return send(res,401,{error:'pairing-required'});
-    if (req.method === 'GET' && req.url === '/v1/health') return send(res,200,{version:1,reachable:true,scope:'read-only-intent',modelVerified:false});
+    if (req.method === 'GET' && req.url === '/v1/health') return send(res,200,{version:1,reachable:true,scope:'read-only-intent',modelVerified:false,...(voicePilot.available()?{freeVoicePilot:true}:{})});
+    if (req.method === 'POST' && req.url === '/v1/voice-pilot') {
+      // An explicitly enabled, fixed synthetic phrase only; no health records,
+      // user text or secrets from the browser. Existing pairing protects access.
+      if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return send(res,415,{error:'json-required'});
+      if (busy) return send(res,429,{error:'busy'});
+      busy=true;
+      const controller=new AbortController();
+      res.once('close',()=>{if(!res.writableEnded)controller.abort();});
+      try {
+        const payload=await body(req,res);
+        if (res.writableEnded || res.destroyed) return;
+        if (!payload || typeof payload !== 'object' || Object.keys(payload).length!==1 || payload.confirmFreeVoiceTest!==true)
+          return send(res,400,{error:'explicit-pilot-confirmation-required'});
+        const result=await voicePilot.render(controller.signal);
+        if(res.destroyed||res.writableEnded)return;
+        if(result.status!=='ready')return send(res,result.status==='busy'?429:result.status==='exhausted'?402:503,{error:'voice-pilot-'+result.status});
+        res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':result.wav.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+        return res.end(result.wav);
+      } catch {return send(res,503,{error:'voice-pilot-unavailable'});}
+      finally {busy=false;}
+    }
     if (req.method !== 'POST' || req.url !== '/v1/intent') return send(res,404,{error:'not-found'});
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return send(res,415,{error:'json-required'});
     if (busy) return send(res,429,{error:'busy'});
@@ -128,7 +150,7 @@ export function createGateway({ token = randomBytes(32).toString('hex'), classif
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const model = process.env.M3_FLEX_LOCAL_MODEL || 'qwen2.5:1.5b';
-  const {server, token} = createGateway({classify:localClassifier({model})});
+  const {server, token} = createGateway({classify:localClassifier({model}),voicePilot:createMarcusFreePilot({enabled:process.env.M3_FLEX_FREE_VOICE_PILOT==='1',apiKey:process.env.HEYGEN_API_KEY})});
   server.on('error', () => { console.error('Flex local gateway could not start. Check whether port 17884 is already in use.'); process.exitCode=1; });
   server.listen(PORT,'127.0.0.1',() => {
     console.log('Flex local question gateway is listening on loopback only.');

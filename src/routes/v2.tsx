@@ -41,7 +41,7 @@ import { MARCUS_MOTIVATION, MOTIVATION_URL, motivationAt, completedMotivation } 
 import { playMarcusCue, preloadMarcusAudio, stopMarcusCue } from "@/v2/marcus-cue-audio";
 import {
   unlockRecordedCoachAudio,
-  playRecordedCoachAudio, preloadRecordedCoachAudio, stopRecordedCoachAudio,
+  playRecordedCoachAudio, playNativeRecordedCoachAudio, preloadRecordedCoachAudio, stopRecordedCoachAudio,
   recordedCoachAudioBusy,
   recordedCoachSpeaking,
   subscribeRecordedCoachSpeech,
@@ -335,6 +335,15 @@ function V2Coach() {
   const [localPairMessage, setLocalPairMessage] = useState<string | null>(null);
   const [localModelUsed, setLocalModelUsed] = useState(false);
   const [modelInterpreted, setModelInterpreted] = useState(false);
+  const [voicePilotStatus,setVoicePilotStatus]=useState<"idle"|"generating"|"ready"|"failed"|"exhausted">("idle");
+  const voicePilotUrl=useRef<string|null>(null);
+  const voicePilotGeneration=useRef(0);
+  const clearVoicePilot=()=>{
+    voicePilotGeneration.current++;
+    stopRecordedCoachAudio("marcus-free-pilot");
+    if(voicePilotUrl.current){URL.revokeObjectURL(voicePilotUrl.current);voicePilotUrl.current=null;}
+    setVoicePilotStatus("idle");
+  };
   const questionGeneration = useRef(0);
   const pendingAnswerAudio = useRef(false);
   const currentSessionIdentity = useRef("");
@@ -342,6 +351,7 @@ function V2Coach() {
   const readCurrentCoachContext = useRef<(() => LocalCoachContext) | null>(null);
   const cancelCoachQuestion = () => {
     questionGeneration.current++;
+    clearVoicePilot();
     questionResolver.cancel();
     if (pendingAnswerAudio.current) { pendingAnswerAudio.current = false; stopMarcusTrainer(); }
     coachTalkBusy.current = false;
@@ -379,6 +389,30 @@ function V2Coach() {
     updatePairStatus(status === "connected" ? "paired" : "unavailable");
     setLocalPairMessage(status === "connected" ? null : localHealthMessage(status));
   };
+  const generateVoicePilot=async()=>{
+    if(!localModelAllowed()||!localClient.hasVoicePilot()||session.running||safetyHoldRef.current||!voiceOn||coachTalkBusy.current||voicePilotStatus==="generating")return;
+    clearVoicePilot();
+    const attempt=voicePilotGeneration.current;
+    const identity=currentSessionIdentity.current;
+    setVoicePilotStatus("generating");
+    const result=await localClient.generateVoicePilot();
+    if(attempt!==voicePilotGeneration.current||identity!==currentSessionIdentity.current||safetyHoldRef.current)return;
+    if(result.status==="ready"){
+      voicePilotUrl.current=URL.createObjectURL(result.audio);
+      setVoicePilotStatus("ready");
+    }else setVoicePilotStatus(result.status==="exhausted"?"exhausted":"failed");
+  };
+  const playVoicePilot=()=>{
+    if(!voicePilotUrl.current||!voiceOn||session.running||safetyHoldRef.current||coachTalkBusy.current)return;
+    stopMarcusCue();stopMarcusTrainer();stopMarcusPreview();stopRecordedCoachAudio("motivation");stopFridayPremiumCue();stopCoachReply();
+    const attempt=voicePilotGeneration.current;
+    void playNativeRecordedCoachAudio(voicePilotUrl.current,"marcus-free-pilot").then(started=>{
+      if(!started&&attempt===voicePilotGeneration.current)setVoiceError("Generated voice could not play. The existing recording test remains available.");
+    });
+  };
+  useEffect(()=>()=>{voicePilotGeneration.current++;stopRecordedCoachAudio("marcus-free-pilot");
+    if(voicePilotUrl.current)URL.revokeObjectURL(voicePilotUrl.current);
+  },[]);
   // State/permission changes invalidate an answer, but timer ticks within the
   // same session phase do not: refresh the context before publishing instead.
   useEffect(() => {
@@ -1398,7 +1432,7 @@ function V2Coach() {
             >
               Replay intro
             </button>
-            <button type="button" aria-expanded={advanced} onClick={() => { if (advanced) { stopCamera(); if (localPairInput.current) localPairInput.current.value = ""; } setAdvanced(v => !v); }}
+            <button type="button" aria-expanded={advanced} onClick={() => { if (advanced) { clearVoicePilot(); localClient.cancel(); stopCamera(); if (localPairInput.current) localPairInput.current.value = ""; } setAdvanced(v => !v); }}
               className="min-h-11 rounded-xl border border-white/10 px-3 text-xs font-semibold text-white/75">
               {advanced ? "Hide training options" : "Training options"}
             </button>
@@ -1854,6 +1888,14 @@ function V2Coach() {
                   <button type="submit" disabled={session.running || safetyHold || localPairLabel === "checking"} className="min-h-11 rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">Pair</button>
                 </form>}
                 {localPairLabel === "paired" && <button type="button" data-testid="flex-test-local-ai" disabled={flexThinking || session.running || safetyHold} onClick={() => { if (!session.running && !safetyHoldRef.current && !coachTalkBusy.current) submitCoachConversation("Can you give me a quick pep talk?"); }} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 text-xs font-bold text-cyan-100 disabled:opacity-40">Test local AI response</button>}
+                {localPairLabel==="paired" && (localClient.hasVoicePilot() || voicePilotStatus!=="idle") && <div className="mt-2 rounded-xl border border-white/15 p-3 text-xs">
+                  <p className="font-bold text-cyan-100">Marcus generated voice · limited trial</p>
+                  <p className="mt-1 text-white/70">Sends only a fixed test sentence to HeyGen. No personal answers or records. Up to three free generations per API workspace; no paid fallback.</p>
+                  {voicePilotStatus!=="ready" && <button type="button" data-testid="flex-test-generated-marcus" disabled={session.running||safetyHold||!voiceOn||flexThinking||voicePilotStatus==="generating"||!localClient.hasVoicePilot()} onClick={()=>void generateVoicePilot()} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 font-bold text-cyan-100 disabled:opacity-40">{voicePilotStatus==="generating"?"Generating voice test…":"Generate free Marcus test"}</button>}
+                  {voicePilotStatus==="ready" && <button type="button" data-testid="flex-play-generated-marcus" disabled={session.running||safetyHold||!voiceOn||flexThinking} onClick={playVoicePilot} className="mt-2 min-h-11 w-full rounded-xl border border-cyan-300/30 px-3 font-bold text-cyan-100 disabled:opacity-40">Play newly generated Marcus test</button>}
+                  {voicePilotStatus==="failed" && <p className="mt-1 text-amber-200" role="status">Voice test unavailable. No automatic retry or paid call was made.</p>}
+                  {voicePilotStatus==="exhausted" && <p className="mt-1 text-amber-200" role="status">Free voice allowance exhausted. Recorded coaching and written answers still work.</p>}
+                </div>}
                 {(localPairLabel === "paired" || localPairLabel === "checking") && <button type="button" onClick={disconnectLocalModel} className="mt-2 min-h-11 w-full rounded-xl border border-white/15 px-3 text-xs font-bold">Disconnect local AI</button>}
               </details>}
               {(flexThinking || lastCoachAnswer) && (
@@ -1867,6 +1909,7 @@ function V2Coach() {
                     {flexThinking ? "Preparing your answer…" : lastCoachAnswer}
                   </p>
                   {!flexThinking && modelInterpreted && <p data-testid="flex-local-interpreted" className="mt-2 text-xs text-white/60">Question interpreted locally · answer from Flex's recorded context.</p>}
+                  {!flexThinking && lastCoachAnswer && voiceOn && !replyRecording && <p className="mt-2 text-xs text-white/60">Written answer · Flex has no approved recording for this response.</p>}
                   {replyRecording && <p data-testid="flex-marcus-reply" className="mt-2 text-xs font-bold text-cyan-200">Approved Marcus recording · {replyRecording.part === "full" ? "full technique" : replyRecording.part}. The written answer is separate from the recording.</p>}
                   {!flexThinking && lastCoachAnswer && voiceOn && replyRecording && presetAllowed() && (
                     <button type="button" onClick={() => { if (!presetAllowed()) { setReplyRecording(null); return; } setVoiceError(null); stopCoachReply(); stopRecordedCoachAudio("motivation"); stopMarcusTrainer(); stopMarcusPreview(); void playMarcusTrainer(replyRecording.motionKey, replyRecording.part).then(started => { if (!started) setVoiceError("Marcus recording could not start. Your written answer is above."); }); }}
