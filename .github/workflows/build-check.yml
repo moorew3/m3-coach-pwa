@@ -36,7 +36,7 @@ jobs:
           node scripts/test-unified-coach.mjs
 
       - name: Owned local AI gateway and conversation cancellation regression
-        run: node --test scripts/test-local-coach-gateway.mjs scripts/test-coach-conversation-integration.mjs
+        run: node --test scripts/test-local-coach-gateway.mjs scripts/test-coach-conversation-integration.mjs scripts/test-marcus-free-voice-pilot.mjs
 
       - name: Source-only development compile (not release)
         run: npm run build:dev

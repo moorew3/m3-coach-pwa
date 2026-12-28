@@ -1,9 +1,12 @@
 /** Optional same-computer Flex helper. No automatic network request, storage,
- * provider metered calls or arbitrary model text; the pairing key is memory-only.
+ * provider metered calls or arbitrary model text; a separately configured fixed
+ * no-charge Marcus pilot is explicit and never receives user text; the pairing key is memory-only.
  * Never use a classification to execute an action or bypass symptom handling. */
 export const FLEX_LOCAL_ORIGIN = 'https://m3-coach-v2-visual-production.up.railway.app';
 export const FLEX_LOCAL_INTENT_URL = 'http://127.0.0.1:17884/v1/intent';
 export const FLEX_LOCAL_HEALTH_URL = 'http://127.0.0.1:17884/v1/health';
+const FLEX_LOCAL_VOICE_PILOT_URL = 'http://127.0.0.1:17884/v1/voice-pilot';
+export type VoicePilotResult = {status:'ready';audio:Blob}|{status:'disabled'|'exhausted'|'busy'|'unavailable'};
 export const canonicalQuestions = {
   prior_load: 'What weight did I use last time?',
   current_target: 'How many reps and sets?',
@@ -52,11 +55,12 @@ export function localHealthMessage(status:LocalHealthStatus):string {
 export function createLocalCoachClient(fetchImpl:typeof fetch = fetch, options:HealthOptions = {}) {
   let pairing = '';
   let verified = false;
+  let pilotAvailable = false;
   let pairingVersion = 0;
   let healthController:AbortController|null = null;
   let ongoing:AbortController|null = null;
   function cancel() { ongoing?.abort(); ongoing=null; }
-  function disconnect() { pairingVersion++; pairing = ''; verified=false; healthController?.abort(); healthController=null; cancel(); }
+  function disconnect() { pairingVersion++; pairing = ''; verified=false; pilotAvailable=false; healthController?.abort(); healthController=null; cancel(); }
   function pair(value:string) {
     disconnect();
     if (!/^[a-f0-9]{64}$/.test(value.trim())) return false;
@@ -65,7 +69,7 @@ export function createLocalCoachClient(fetchImpl:typeof fetch = fetch, options:H
   async function healthDetailed():Promise<LocalHealthStatus> {
     if (!pairing) return 'not-paired';
     const key=pairing, version=pairingVersion;
-    verified=false;
+    verified=false; pilotAvailable=false;
     cancel();
     healthController?.abort();
     const controller=new AbortController(); healthController=controller;
@@ -95,7 +99,9 @@ export function createLocalCoachClient(fetchImpl:typeof fetch = fetch, options:H
       if (!response.ok) return 'unreachable';
       try {
         const result=await response.json();
-        return result?.version===1 && result?.reachable===true && result?.scope==='read-only-intent'?'connected':'incompatible';
+        const valid=result?.version===1 && result?.reachable===true && result?.scope==='read-only-intent';
+        if(current() && !controller.signal.aborted && valid) pilotAvailable=result.freeVoicePilot===true;
+        return valid?'connected':'incompatible';
       } catch { return 'incompatible'; }
     };
     try {
@@ -137,5 +143,37 @@ export function createLocalCoachClient(fetchImpl:typeof fetch = fetch, options:H
     } catch { return current()?unavailable('connection-failed'):{status:'unavailable'}; }
     finally {clearTimeout(timer);if (ongoing===controller) ongoing=null;}
   }
-  return {pair,cancel,disconnect,health,healthDetailed,interpret};
+  function hasVoicePilot() {return Boolean(pairing && verified && pilotAvailable);}
+  async function generateVoicePilot():Promise<VoicePilotResult> {
+    if (!hasVoicePilot()) return {status:'disabled'};
+    if (ongoing) return {status:'busy'};
+    const controller=new AbortController(); ongoing=controller;
+    const version=pairingVersion,key=pairing;
+    const current=()=>ongoing===controller && pairingVersion===version && pairing===key && !controller.signal.aborted;
+    const timer=setTimeout(()=>controller.abort(),23000);
+    try {
+      const response=await fetchImpl(FLEX_LOCAL_VOICE_PILOT_URL,{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',signal:controller.signal,headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({confirmFreeVoiceTest:true})});
+      if(!current())return {status:'unavailable'};
+      if(response.status===402){pilotAvailable=false;return {status:'exhausted'};}
+      if(response.status===429)return {status:'busy'};
+      if(response.status===401||response.status===403){verified=false;pilotAvailable=false;return {status:'unavailable'};}
+      if(!response.ok||response.headers.get('content-type')!=='audio/wav'||!response.body)return {status:'unavailable'};
+      const reader=response.body.getReader();
+      const parts:Uint8Array<ArrayBuffer>[]=[];let size=0;
+      try {
+        while(true){const {done,value}=await reader.read();if(done)break;
+          size+=value.byteLength;if(!current()||size>512*1024+44)return {status:'unavailable'};
+          parts.push(new Uint8Array(value));
+        }
+      } finally {void reader.cancel().catch(()=>{});}
+      if(!current()||size<=44)return {status:'unavailable'};
+      const audio=new Blob(parts,{type:'audio/wav'});
+      const header=new DataView(await audio.slice(0,44).arrayBuffer());
+      if(!current()||header.getUint32(0)!==0x52494646||header.getUint32(8)!==0x57415645||header.getUint32(4,true)!==size-8)return {status:'unavailable'};
+      return {status:'ready',audio};
+    } catch {return {status:'unavailable'};}
+    finally {clearTimeout(timer);if(ongoing===controller)ongoing=null;}
+  }
+  return {pair,cancel,disconnect,health,healthDetailed,interpret,hasVoicePilot,generateVoicePilot};
+
 }
