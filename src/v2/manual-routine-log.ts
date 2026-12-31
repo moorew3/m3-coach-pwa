@@ -1,7 +1,8 @@
 import type { SetLog, WorkoutLog } from "./workout-log";
+import type { ManualRest } from "./manual-rest";
 export type Mode="strength"|"cardio";
 export type Entry={reps:string;lbs:string;done:boolean};
-export type Draft={id:string;day:string;mode:Mode;minutes:string;entries:Record<string,Entry>;walkMinutes:string;notes:string};
+export type Draft={id:string;day:string;mode:Mode;minutes:string;entries:Record<string,Entry>;walkMinutes:string;notes:string;rest?:ManualRest};
 
 export type ManualMove = {id:string;name:string;sets:number};
 export function manualWorkoutLog(draft:Draft,moves:ManualMove[],expectedSets:number):WorkoutLog {

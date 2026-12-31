@@ -76,3 +76,17 @@ saveWorkoutLog(newStore,manual);saveWorkoutLog(newStore,manual);
 assert.equal(readWorkoutLogs(newStore).length,1);
 assert.equal(loggedVolume(readWorkoutLogs(newStore)[0]),240);
 console.log("PASS: manual routine actual set validation, unchecked-set exclusion, walk duration, shared history idempotence.");
+
+const {readManualRest,restRemaining,restStatus,startRest,pauseRest,resumeRest,extendRest,clearRest,pairJustCompleted}=await load("src/v2/manual-rest.ts");
+const idle=readManualRest(undefined);
+assert.equal(idle.preset,45);assert.equal(restStatus(idle,1000),"idle");
+const running=startRest(idle,1000);assert.equal(restRemaining(running,6000),40000);
+const paused=pauseRest(running,6000);assert.equal(restRemaining(paused,200000),40000);assert.equal(restStatus(paused,200000),"paused");
+const resumed=resumeRest(extendRest(paused,300000),300000);assert.equal(restRemaining(resumed,301000),54000);assert.equal(restStatus(resumed,355000),"complete");assert.equal(restRemaining(resumed,400000),0);assert.equal(restStatus(clearRest(resumed),400000),"idle");
+const done={reps:"12",lbs:"20",done:true};
+assert.equal(pairJustCompleted(["a:0","b:0"],{},{"a:0":done}),false);
+assert.equal(pairJustCompleted(["a:0","b:0"],{"a:0":done},{"a:0":done,"b:0":done}),true);
+assert.equal(pairJustCompleted(["a:0","b:0"],{"a:0":done},{"a:0":done,"b:0":{...done,reps:""}}),false);
+assert.equal(pairJustCompleted(["a:0"],{"a:0":done},{"a:0":done}),false);
+assert.equal(pairJustCompleted(["a:0"],{},{"a:0":done}),true);
+console.log("PASS: rest countdown absolute deadlines, pause/resume, extension, completion, reset, and only newly completed valid paired or solo sets.");
