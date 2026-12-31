@@ -332,8 +332,11 @@ try{
   await fill("Actual total minutes","38");
   const draftPath='JSON.parse(localStorage.getItem("m3-flex:v2:manual-routine-draft:v1"))';
   await wait(draftPath+'.entries["chest-press:0"].done===true && '+draftPath+'.minutes==="38"');
-  await call('Page.reload',{ignoreCache:true});await wait(ready+' && !!'+manualPanel);
-  await click(manualPanel+'.querySelector("button")');
+  const manualReload=await call('Page.addScriptToEvaluateOnNewDocument',{source:'window.__manualReloadFixture=1;'});
+  await call('Page.reload',{ignoreCache:true});
+  await wait('window.__manualReloadFixture===1 && '+ready+' && !!'+manualPanel+'?.querySelector("button")');
+  await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:manualReload.identifier});
+  await wait('(()=>{const b='+manualPanel+'?.querySelector("button");if(!b)return false;if(b.getAttribute("aria-expanded")!=="true")b.click();return true;})()');
   await wait('document.querySelector(\'[aria-label="Chest press set 1 completed"]\')?.checked===true');
   const saveManual='[...'+manualPanel+'.querySelectorAll("button")].find(b=>b.innerText==="Save completed workout")';
   await click(saveManual);
