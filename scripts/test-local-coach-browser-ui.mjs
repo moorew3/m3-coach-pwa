@@ -34,12 +34,15 @@ try{
   // Fulfil every HTTP(S) browser request with the owned isolated preview or
   // a failure. Never send a request to the actual production domain. No
   // Chrome permission override, unsafe launch flag or production config change.
+  let allowManualMedia=false;
   const route=async ({requestId,request,resourceType})=>{
     const u=new URL(request.url);
-    if(![hosted,preview].includes(u.origin)||request.method!=='GET'||(resourceType==='Media'||(resourceType==='Image'&&!u.pathname.startsWith('/media/manual-guides/')))||u.pathname.startsWith('/api/public/exercise-video')||(u.pathname.startsWith('/media/')&&!u.pathname.startsWith('/media/manual-guides/'))){
+    const manualMedia=allowManualMedia&&u.pathname==='/api/public/exercise-video'&&u.searchParams.get('path')==='/media/recovered/chestPress.mp4';
+    if(![hosted,preview].includes(u.origin)||request.method!=='GET'||(resourceType==='Media'&&!manualMedia||(resourceType==='Image'&&!u.pathname.startsWith('/media/manual-guides/')))||(u.pathname.startsWith('/api/public/exercise-video')&&!manualMedia)||(u.pathname.startsWith('/media/')&&!u.pathname.startsWith('/media/manual-guides/'))){
       await call('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'});return;
     }
-    const result=await fetch(preview+u.pathname+u.search,{redirect:'manual'});
+    const range=Object.entries(request.headers).find(([k])=>k.toLowerCase()==='range')?.[1];
+    const result=await fetch(preview+u.pathname+u.search,{redirect:'manual',headers:manualMedia&&range?{Range:range}:{}});
     const headers=[...result.headers].filter(([n])=>!['content-length','content-encoding','transfer-encoding','connection','set-cookie'].includes(n.toLowerCase())).map(([name,value])=>({name,value}));
     await call('Fetch.fulfillRequest',{requestId,responseCode:result.status,responseHeaders:headers,body:Buffer.from(await result.arrayBuffer()).toString('base64')});
   };
@@ -332,6 +335,20 @@ try{
   const timerCount='document.querySelector("[data-testid=manual-rest-countdown]")?.innerText';
   await wait('document.querySelectorAll("[data-testid^=manual-pictures-] img").length===4 && [...document.querySelectorAll("[data-testid^=manual-pictures-] img")].every(i=>i.complete&&i.naturalWidth>0)');
   assert.equal(await ev(timerCount),"0:45");
+  const chestClip='document.querySelector("[data-testid=manual-clip-chest-press]")';
+  assert.equal(await ev(manualPanel+'.querySelectorAll("video").length'),0);
+  // Deliberately blocked response: show retry without removing the player.
+  await click(chestClip+'.querySelector("button")');
+  await wait(chestClip+'?.innerText.includes("The clip could not load")');
+  assert.ok((await ev(chestClip+'.querySelector("video").getAttribute("src")')).startsWith("/api/public/exercise-video?path="));
+  allowManualMedia=true;
+  await click('[...'+chestClip+'.querySelectorAll("button")].find(b=>b.innerText==="Retry clip")');
+  await wait(chestClip+'?.querySelector("video")?.currentTime>0.25',25000);
+  assert.equal(await ev(manualPanel+'.querySelectorAll("video").length'),1);
+  await click('[...'+chestClip+'.querySelectorAll("button")].find(b=>b.innerText==="Close clip")');
+  await wait(manualPanel+'.querySelectorAll("video").length===0');
+  allowManualMedia=false;
+  console.log("PASS: manual clip actual playback advances after range-stream retry; no eager media requests, only one player.");
   await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Start rest")');
   await wait(timerStatus+'==="Resting…"');
   await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Pause")');
