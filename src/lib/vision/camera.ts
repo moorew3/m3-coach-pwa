@@ -130,6 +130,8 @@ const reader = new GestureReader();
 let onGesture: ((g: GestureId) => void) | null = null;
 let onCue: ((cue: string, m: MoveMetrics) => void) | null = null;
 let deviceListenerInstalled = false;
+// Only the latest explicit request may own a stream, model or animation loop.
+let startGeneration = 0;
 
 export function setGestureHandler(fn: ((g: GestureId) => void) | null) {
   onGesture = fn;
@@ -284,28 +286,54 @@ function calibrate(lm: LM[] | null): Calibration {
 
 /* -------------------------------- runtime ------------------------------- */
 
-async function build() {
+type LoadedModels = { pose: NonNullable<typeof pose>; hands: NonNullable<typeof hands> };
+
+function closeModel(model: { close?: () => void } | null | undefined) {
+  try { model?.close?.(); } catch { /* cleanup must not prevent other resource releases */ }
+}
+
+function stopStream(target: MediaStream | null) {
+  target?.getTracks().forEach((track) => {
+    try { track.stop(); } catch { /* still stop the other tracks */ }
+  });
+}
+
+async function build(isCurrent: () => boolean): Promise<LoadedModels | null> {
   const vision = await import("@mediapipe/tasks-vision");
+  if (!isCurrent()) return null;
   const fileset = await vision.FilesetResolver.forVisionTasks(WASM_BASE);
+  if (!isCurrent()) return null;
   /* GPU where the device allows it, CPU everywhere else — never fail hard */
-  const make = async (delegate: "GPU" | "CPU") => {
-    pose = (await vision.PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: POSE_MODEL, delegate },
-      runningMode: "VIDEO",
-      numPoses: 1,
-      minPoseDetectionConfidence: 0.5,
-      minTrackingConfidence: 0.5,
-    })) as unknown as typeof pose;
-    hands = (await vision.GestureRecognizer.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: GESTURE_MODEL, delegate },
-      runningMode: "VIDEO",
-      numHands: 1,
-    })) as unknown as typeof hands;
+  const make = async (delegate: "GPU" | "CPU"): Promise<LoadedModels | null> => {
+    let nextPose: LoadedModels["pose"] | null = null;
+    let nextHands: LoadedModels["hands"] | null = null;
+    try {
+      nextPose = (await vision.PoseLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: POSE_MODEL, delegate },
+        runningMode: "VIDEO",
+        numPoses: 1,
+        minPoseDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      })) as unknown as LoadedModels["pose"];
+      if (!isCurrent()) { closeModel(nextPose); return null; }
+      nextHands = (await vision.GestureRecognizer.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: GESTURE_MODEL, delegate },
+        runningMode: "VIDEO",
+        numHands: 1,
+      })) as unknown as LoadedModels["hands"];
+      if (!isCurrent()) { closeModel(nextPose); closeModel(nextHands); return null; }
+      return { pose: nextPose, hands: nextHands };
+    } catch (error) {
+      closeModel(nextPose);
+      closeModel(nextHands);
+      if (!isCurrent()) return null;
+      throw error;
+    }
   };
   try {
-    await make("GPU");
+    return await make("GPU");
   } catch {
-    await make("CPU");
+    return isCurrent() ? await make("CPU") : null;
   }
 }
 
@@ -326,8 +354,11 @@ export async function startCamera(
     set({ status: "unsupported", error: "This browser can't use the camera for tracking." });
     return;
   }
+  const generation = ++startGeneration;
+  const isCurrent = () => generation === startGeneration;
   lastPoseVideoTime = null;
   set({ status: "starting", error: null, calibrating: true, poseFrameAt: null });
+  if (!isCurrent()) return;
   let selectedDeviceId = requestedDeviceId;
   const openStream = (deviceId: string) => {
     const videoConstraints: MediaTrackConstraints = deviceId
@@ -346,10 +377,12 @@ export async function startCamera(
     return navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
   };
 
+  let opened: MediaStream;
   try {
     try {
-      stream = await openStream(selectedDeviceId);
+      opened = await openStream(selectedDeviceId);
     } catch (e) {
+      if (!isCurrent()) return;
       const name = (e as DOMException)?.name;
       const selectedCameraUnavailable =
         !!selectedDeviceId && (name === "NotFoundError" || name === "OverconstrainedError");
@@ -359,9 +392,11 @@ export async function startCamera(
       selectedDeviceId = "";
       rememberCameraId("");
       set({ selectedDeviceId: "" });
-      stream = await openStream("");
+      if (!isCurrent()) return;
+      opened = await openStream("");
     }
   } catch (e) {
+    if (!isCurrent()) return;
     const denied = (e as DOMException)?.name === "NotAllowedError";
     set({
       status: denied ? "denied" : "error",
@@ -371,26 +406,34 @@ export async function startCamera(
     });
     return;
   }
-  const activeTrack = stream.getVideoTracks()[0];
+  if (!isCurrent()) { stopStream(opened); return; }
+  stream = opened;
+  const activeTrack = opened.getVideoTracks()[0];
   const activeDeviceId = activeTrack?.getSettings().deviceId || selectedDeviceId || "";
   set({
     selectedDeviceId: selectedDeviceId || activeDeviceId,
     activeDeviceId,
   });
+  if (!isCurrent()) return;
   await refreshCameraDevices();
+  if (!isCurrent()) return;
 
   if (video) {
-    video.srcObject = stream;
+    video.srcObject = opened;
     try {
       await video.play();
     } catch {
       /* autoplay guard — the loop retries */
     }
   }
+  if (!isCurrent()) return;
   set({ status: "loading" });
+  if (!isCurrent()) return;
+  let models: LoadedModels | null;
   try {
-    await build();
+    models = await build(isCurrent);
   } catch {
+    if (!isCurrent()) return;
     stopCamera();
     set({
       status: "error",
@@ -398,19 +441,27 @@ export async function startCamera(
     });
     return;
   }
+  if (!isCurrent() || !models) {
+    closeModel(models?.pose);
+    closeModel(models?.hands);
+    return;
+  }
+  pose = models.pose;
+  hands = models.hands;
   analyzer = pattern ? new MoveAnalyzer(pattern) : null;
   set({ status: "live", pattern, metrics: pattern ? emptyMetrics(pattern) : null });
-  loop();
+  if (isCurrent()) loop();
 }
 
 export function stopCamera() {
+  ++startGeneration;
   cancelAnimationFrame(raf);
   raf = 0;
-  stream?.getTracks().forEach((t) => t.stop());
+  stopStream(stream);
   stream = null;
   if (video) video.srcObject = null;
-  pose?.close?.();
-  hands?.close?.();
+  closeModel(pose);
+  closeModel(hands);
   pose = null;
   hands = null;
   analyzer = null;
