@@ -188,7 +188,7 @@ try{
   assert.equal(await count(),1,"Review requests must not invoke the local model");
   // Fresh disposable fixture: one individually approved movement, no prior
   // recorded workout or session state. The user is not being cleared here.
-  await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{
+  const resetHistoryFixture=await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{
     localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'restricted',priorities:[],approvedMovements:['chest-press']}));
     localStorage.removeItem('m3-coach-v2-local-session-v1');
     localStorage.removeItem('m3-flex:v2:workout-history:v1');
@@ -319,6 +319,43 @@ try{
   assert.equal(await count(),0,"Nutrition review must not call AI");
   console.log("PASS nutrition rendered history: current date not reviewable, prior date selection, independent review/reset, invalid input blocked, incomplete food marked, correction persists after refresh; no AI request.");
 
+
+  // Manual routine acceptance: same isolated disposable browser and existing history.
+  await call('Page.navigate',{url:hosted+"/v2"});
+  await wait(ready+' && !!document.querySelector("[data-testid=manual-routine] button")');
+  await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:resetHistoryFixture.identifier});
+  const manualPanel='document.querySelector("[data-testid=manual-routine]")';
+  await click(manualPanel+'.querySelector("button")');
+  await wait('!!document.querySelector(\'[aria-label="Chest press set 1 actual reps"]\')');
+  await fill("Chest press set 1 actual reps","10");
+  await fill("Chest press set 1 actual pounds","40");
+  await click('document.querySelector(\'[aria-label="Chest press set 1 completed"]\')');
+  await fill("Actual total minutes","38");
+  const draftPath='JSON.parse(localStorage.getItem("m3-flex:v2:manual-routine-draft:v1"))';
+  await wait(draftPath+'.entries["chest-press:0"].done===true && '+draftPath+'.minutes==="38"');
+  const manualReload=await call('Page.addScriptToEvaluateOnNewDocument',{source:'window.__manualReloadFixture=1;'});
+  await call('Page.reload',{ignoreCache:true});
+  await wait('window.__manualReloadFixture===1 && '+ready+' && !!'+manualPanel+'?.querySelector("button")');
+  await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:manualReload.identifier});
+  await wait('(()=>{const b='+manualPanel+'?.querySelector("button");if(!b)return false;if(b.getAttribute("aria-expanded")!=="true")b.click();return true;})()');
+  await wait('document.querySelector(\'[aria-label="Chest press set 1 completed"]\')?.checked===true');
+  const saveManual='[...'+manualPanel+'.querySelectorAll("button")].find(b=>b.innerText==="Save completed workout")';
+  await click(saveManual);
+  const history='JSON.parse(localStorage.getItem("m3-flex:v2:workout-history:v1"))';
+  await wait(history+'?.some(l=>l.title==="Manual full-body cycle")');
+  const strengthLog=await ev(history+'.find(l=>l.title==="Manual full-body cycle")');
+  assert.equal(strengthLog.sets.length,1);assert.equal(strengthLog.sets[0].reps,10);assert.equal(strengthLog.sets[0].actualLbs,40);assert.equal(strengthLog.expectedSets,29);assert.equal(strengthLog.elapsedSeconds,2280);
+  await click('[...'+manualPanel+'.querySelectorAll("button")].find(b=>b.innerText==="Treadmill + abs")');
+  await wait('!!document.querySelector(\'[aria-label="Actual treadmill minutes"]\')');
+  await fill("Actual treadmill minutes","25");
+  await fill("Actual total minutes","30");
+  await click(saveManual);
+  await wait(history+'?.some(l=>l.title==="Manual treadmill + optional abs")');
+  const cardioLog=await ev(history+'.find(l=>l.title==="Manual treadmill + optional abs")');
+  assert.equal(cardioLog.sets.length,1);assert.equal(cardioLog.sets[0].exerciseName,"Treadmill walking · 25 min actual");assert.equal(cardioLog.elapsedSeconds,1800);
+  await call('Page.navigate',{url:hosted+"/progress"});
+  await wait('document.body.innerText.includes("Manual full-body cycle") && document.body.innerText.includes("Manual treadmill + optional abs")');
+  console.log("PASS manual visual routine: actual-set draft persists on reload, only checked set saved, treadmill duration and shared Progress history.");
 
 } finally {
   socket?.close();

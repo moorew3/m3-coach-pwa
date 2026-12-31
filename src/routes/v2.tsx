@@ -6,6 +6,7 @@ import {
   RotateCcw, UserRound, Volume2, VolumeX,
 } from "lucide-react";
 import { FlexMusic } from "@/components/FlexMusic";
+import { ManualRoutine } from "@/components/ManualRoutine";
 import { mirrorLight, mirrorMotivation, type MirrorDisplay } from "@/v2/mirror-presentation";
 import { CoachMotion } from "@/components/CoachMotion";
 import { ActivePhaseClock } from "@/v2/active-phase-clock";
@@ -1409,6 +1410,7 @@ function V2Coach() {
           </button>
           </div>
         </header>
+        {!session.running && !cardioPreview && <ManualRoutine permitted={hydrated && !safetyHold && readSavedPhysiqueGoal().clearance === "cleared"}/>}
         {!session.running && !cardioPreview && <details data-testid="balanced-week" className="mt-3 rounded-2xl border border-cyan-300/25 bg-[#111820] px-4 py-3">
           <summary className="cursor-pointer text-sm font-black text-cyan-100">My low-impact training week · {balancedDay().day}: {balancedDay().title}</summary>
           <p className="mt-2 text-xs font-bold text-white/90">{LOW_IMPACT_RULE}</p>
