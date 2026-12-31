@@ -188,7 +188,7 @@ try{
   assert.equal(await count(),1,"Review requests must not invoke the local model");
   // Fresh disposable fixture: one individually approved movement, no prior
   // recorded workout or session state. The user is not being cleared here.
-  await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{
+  const resetHistoryFixture=await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{
     localStorage.setItem('m3-flex:physique-goal:v1',JSON.stringify({clearance:'restricted',priorities:[],approvedMovements:['chest-press']}));
     localStorage.removeItem('m3-coach-v2-local-session-v1');
     localStorage.removeItem('m3-flex:v2:workout-history:v1');
@@ -323,6 +323,7 @@ try{
   // Manual routine acceptance: same isolated disposable browser and existing history.
   await call('Page.navigate',{url:hosted+"/v2"});
   await wait(ready+' && !!document.querySelector("[data-testid=manual-routine] button")');
+  await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:resetHistoryFixture.identifier});
   const manualPanel='document.querySelector("[data-testid=manual-routine]")';
   await click(manualPanel+'.querySelector("button")');
   await wait('!!document.querySelector(\'[aria-label="Chest press set 1 actual reps"]\')');
