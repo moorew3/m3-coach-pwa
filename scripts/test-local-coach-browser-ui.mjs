@@ -36,7 +36,7 @@ try{
   // Chrome permission override, unsafe launch flag or production config change.
   const route=async ({requestId,request,resourceType})=>{
     const u=new URL(request.url);
-    if(![hosted,preview].includes(u.origin)||request.method!=='GET'||['Media','Image'].includes(resourceType)||u.pathname.startsWith('/api/public/exercise-video')||u.pathname.startsWith('/media/')){
+    if(![hosted,preview].includes(u.origin)||request.method!=='GET'||(resourceType==='Media'||(resourceType==='Image'&&!u.pathname.startsWith('/media/manual-guides/')))||u.pathname.startsWith('/api/public/exercise-video')||(u.pathname.startsWith('/media/')&&!u.pathname.startsWith('/media/manual-guides/'))){
       await call('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'});return;
     }
     const result=await fetch(preview+u.pathname+u.search,{redirect:'manual'});
@@ -327,9 +327,26 @@ try{
   const manualPanel='document.querySelector("[data-testid=manual-routine]")';
   await click(manualPanel+'.querySelector("button")');
   await wait('!!document.querySelector(\'[aria-label="Chest press set 1 actual reps"]\')');
+  const timer='document.querySelector("[data-testid=manual-rest-timer]")';
+  const timerStatus='document.querySelector("[data-testid=manual-rest-status]")?.innerText';
+  const timerCount='document.querySelector("[data-testid=manual-rest-countdown]")?.innerText';
+  await wait('document.querySelectorAll("[data-testid^=manual-pictures-] img").length===4 && [...document.querySelectorAll("[data-testid^=manual-pictures-] img")].every(i=>i.complete&&i.naturalWidth>0)');
+  assert.equal(await ev(timerCount),"0:45");
+  await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Start rest")');
+  await wait(timerStatus+'==="Resting…"');
+  await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Pause")');
+  await wait(timerStatus+'==="Rest paused."');
+  const manualPausedTime=await ev(timerCount);await sleep(1100);assert.equal(await ev(timerCount),manualPausedTime);
+  await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="+15 sec")');
+  assert.ok(["1:00","0:59","0:58"].includes(await ev(timerCount)));
+  await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Resume")');
+  await wait(timerStatus+'==="Resting…"');
+  await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Reset")');
+  await wait(timerCount+'==="0:45"');
   await fill("Chest press set 1 actual reps","10");
   await fill("Chest press set 1 actual pounds","40");
   await click('document.querySelector(\'[aria-label="Chest press set 1 completed"]\')');
+  await wait(timerStatus+'?.startsWith("Start manually")');
   await fill("Actual total minutes","38");
   const draftPath='JSON.parse(localStorage.getItem("m3-flex:v2:manual-routine-draft:v1"))';
   await wait(draftPath+'.entries["chest-press:0"].done===true && '+draftPath+'.minutes==="38"');
@@ -339,6 +356,15 @@ try{
   await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:manualReload.identifier});
   await wait('(()=>{const b='+manualPanel+'?.querySelector("button");if(!b)return false;if(b.getAttribute("aria-expanded")!=="true")b.click();return true;})()');
   await wait('document.querySelector(\'[aria-label="Chest press set 1 completed"]\')?.checked===true');
+  // Pair completion (not a single set) starts one countdown, while no workout reps are inferred.
+  await fill("Butterflies / pec deck set 1 actual reps","10");
+  await fill("Butterflies / pec deck set 1 actual pounds","20");
+  await click('document.querySelector(\'[aria-label="Butterflies / pec deck set 1 completed"]\')');
+  await wait(timerStatus+'==="Resting…"');
+  await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Pause")');
+  await wait(timerStatus+'==="Rest paused."');
+  // Undo this synthetic second set so previous history assertions still cover exclusion.
+  await click('document.querySelector(\'[aria-label="Butterflies / pec deck set 1 completed"]\')');
   const saveManual='[...'+manualPanel+'.querySelectorAll("button")].find(b=>b.innerText==="Save completed workout")';
   await click(saveManual);
   const history='JSON.parse(localStorage.getItem("m3-flex:v2:workout-history:v1"))';
@@ -355,7 +381,7 @@ try{
   assert.equal(cardioLog.sets.length,1);assert.equal(cardioLog.sets[0].exerciseName,"Treadmill walking · 25 min actual");assert.equal(cardioLog.elapsedSeconds,1800);
   await call('Page.navigate',{url:hosted+"/progress"});
   await wait('document.body.innerText.includes("Manual full-body cycle") && document.body.innerText.includes("Manual treadmill + optional abs")');
-  console.log("PASS manual visual routine: actual-set draft persists on reload, only checked set saved, treadmill duration and shared Progress history.");
+  console.log("PASS manual rest timer, four self-hosted illustrations, paired-round auto-start, manual visual routine: actual-set draft persists on reload, only checked set saved, treadmill duration and shared Progress history.");
 
 } finally {
   socket?.close();
