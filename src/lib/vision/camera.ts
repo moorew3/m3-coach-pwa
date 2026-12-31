@@ -114,14 +114,16 @@ const set = (patch: Partial<CamState>) => {
 
 let video: HTMLVideoElement | null = null;
 let stream: MediaStream | null = null;
-let pose: {
+type PoseModel = {
   detectForVideo: (v: HTMLVideoElement, t: number) => unknown;
   close?: () => void;
-} | null = null;
-let hands: {
+};
+type HandsModel = {
   recognizeForVideo: (v: HTMLVideoElement, t: number) => unknown;
   close?: () => void;
-} | null = null;
+};
+let pose: PoseModel | null = null;
+let hands: HandsModel | null = null;
 let raf = 0;
 let lastPoseVideoTime: number | null = null;
 let poseFrameSequence = 0;
@@ -286,7 +288,7 @@ function calibrate(lm: LM[] | null): Calibration {
 
 /* -------------------------------- runtime ------------------------------- */
 
-type LoadedModels = { pose: NonNullable<typeof pose>; hands: NonNullable<typeof hands> };
+type LoadedModels = { pose: PoseModel; hands: HandsModel };
 
 function closeModel(model: { close?: () => void } | null | undefined) {
   try { model?.close?.(); } catch { /* cleanup must not prevent other resource releases */ }
