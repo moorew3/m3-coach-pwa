@@ -336,7 +336,7 @@ try{
   await wait(timerStatus+'==="Resting…"');
   await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Pause")');
   await wait(timerStatus+'==="Rest paused."');
-  const paused=await ev(timerCount);await sleep(1100);assert.equal(await ev(timerCount),paused);
+  const manualPausedTime=await ev(timerCount);await sleep(1100);assert.equal(await ev(timerCount),manualPausedTime);
   await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="+15 sec")');
   assert.ok(["1:00","0:59","0:58"].includes(await ev(timerCount)));
   await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Resume")');
