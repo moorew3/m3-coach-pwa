@@ -91,6 +91,9 @@ jobs:
       - name: Boxing camera feedback regression
         run: node scripts/test-boxing-form.mjs
 
+      - name: Camera start cancellation and resource cleanup regression
+        run: node scripts/test-camera-cancellation.mjs src/lib/vision/camera.ts
+
       - name: Preserve original workouts during avatar correction
         run: node scripts/test-avatar-only-preservation.mjs
 
