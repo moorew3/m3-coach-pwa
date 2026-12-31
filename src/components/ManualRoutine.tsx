@@ -73,7 +73,7 @@ function Reference({m,active,onToggle}:{m:Move;active:boolean;onToggle:()=>void}
       <img src={poster} className="h-28 w-24 shrink-0 rounded-lg object-contain" alt={m.name+" frame from the existing demonstration"} loading="lazy"/>
       <div><p className="text-sm font-bold text-cyan-100">▶ Play demonstration</p><p className="mt-1 text-xs text-white/65">{approved?"Existing approved clip":recovered?"Existing athlete reference":"Review-only reference"}</p></div>
     </button>:<div className="rounded-xl border border-cyan-300/30 bg-black p-2">
-      <video key={url+":"+attempt} className="mx-auto block max-h-[55vh] w-full rounded-lg bg-black object-contain" src={url} poster={poster} preload="auto" autoPlay muted playsInline controls aria-label={m.name+" movement reference"} onCanPlay={()=>{setReady(true);setFailed(false);}} onError={()=>{setFailed(true);setReady(false);}}/>
+      <video key={url+":"+attempt} className="mx-auto block max-h-[55vh] w-full rounded-lg bg-black object-contain" src={attempt>0?url+(url.includes("?")?"&":"?")+"retry="+attempt:url} poster={poster} preload="auto" autoPlay muted playsInline controls aria-label={m.name+" movement reference"} onCanPlay={()=>{setReady(true);setFailed(false);}} onError={()=>{setFailed(true);setReady(false);}}/>
       {failed?<p role="alert" className="mt-1 text-xs text-rose-200">The clip could not load. Retry or open it separately.</p>:<p className="mt-1 text-xs text-white/65">{ready?"Use the video controls to play, pause or seek.":"Loading clip… tap the video play control if needed."}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" className={btn} onClick={()=>{setFailed(false);setReady(false);setAttempt(a=>a+1);}}>Retry clip</button>

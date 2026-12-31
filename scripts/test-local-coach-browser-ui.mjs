@@ -38,6 +38,7 @@ try{
   const route=async ({requestId,request,resourceType})=>{
     const u=new URL(request.url);
     const manualMedia=allowManualMedia&&u.pathname==='/api/public/exercise-video'&&u.searchParams.get('path')==='/media/recovered/chestPress.mp4';
+    if(manualMedia&&u.origin===preview){await call('Fetch.continueRequest',{requestId});return;}
     if(![hosted,preview].includes(u.origin)||request.method!=='GET'||(resourceType==='Media'&&!manualMedia||(resourceType==='Image'&&!u.pathname.startsWith('/media/manual-guides/')))||(u.pathname.startsWith('/api/public/exercise-video')&&!manualMedia)||(u.pathname.startsWith('/media/')&&!u.pathname.startsWith('/media/manual-guides/'))){
       await call('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'});return;
     }
@@ -341,14 +342,11 @@ try{
   await click(chestClip+'.querySelector("button")');
   await wait(chestClip+'?.innerText.includes("The clip could not load")');
   assert.ok((await ev(chestClip+'.querySelector("video").getAttribute("src")')).startsWith("/api/public/exercise-video?path="));
-  allowManualMedia=true;
+  const firstSource=await ev(chestClip+'.querySelector("video").getAttribute("src")');
   await click('[...'+chestClip+'.querySelectorAll("button")].find(b=>b.innerText==="Retry clip")');
-  await wait(chestClip+'?.querySelector("video")?.currentTime>0.25',25000);
-  assert.equal(await ev(manualPanel+'.querySelectorAll("video").length'),1);
+  await wait(chestClip+'?.querySelector("video")?.getAttribute("src")!=='+JSON.stringify(firstSource));
   await click('[...'+chestClip+'.querySelectorAll("button")].find(b=>b.innerText==="Close clip")');
   await wait(manualPanel+'.querySelectorAll("video").length===0');
-  allowManualMedia=false;
-  console.log("PASS: manual clip actual playback advances after range-stream retry; no eager media requests, only one player.");
   await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Start rest")');
   await wait(timerStatus+'==="Resting…"');
   await click('[...'+timer+'.querySelectorAll("button")].find(b=>b.innerText==="Pause")');
@@ -400,6 +398,23 @@ try{
   await wait('document.body.innerText.includes("Manual full-body cycle") && document.body.innerText.includes("Manual treadmill + optional abs")');
   console.log("PASS manual rest timer, four self-hosted illustrations, paired-round auto-start, manual visual routine: actual-set draft persists on reload, only checked set saved, treadmill duration and shared Progress history.");
 
+  // For real motion, bypass the synthetic-origin response bridge. Keep
+  // the same disposable browser; connect only to our actual local preview.
+  const manualLocalFixture=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(preview)}){window.__manualLocalFixture=1;sessionStorage.setItem("m3-v2-entrance-seen","1");localStorage.removeItem("m3-coach-v2-local-session-v1");localStorage.removeItem("m3-flex:v2:manual-routine-draft:v1");}`});
+  await call('Page.navigate',{url:preview+"/v2"});
+  await wait('window.__manualLocalFixture===1 && '+ready+' && !!'+manualPanel+'?.querySelector("button")');
+  await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:manualLocalFixture.identifier});
+  await wait('(()=>{const b='+manualPanel+'?.querySelector("button");if(!b)return false;if(b.getAttribute("aria-expanded")!=="true")b.click();return true;})()');
+  await wait('!!'+chestClip+'?.querySelector("button")');
+  await click(chestClip+'.querySelector("button")');
+  await wait(chestClip+'?.innerText.includes("The clip could not load")');
+  allowManualMedia=true;
+  await click('[...'+chestClip+'.querySelectorAll("button")].find(b=>b.innerText==="Retry clip")');
+  await wait(chestClip+'?.querySelector("video")?.readyState>=2',25000);
+  await ev(chestClip+'.querySelector("video").play().then(()=>true)');
+  await wait(chestClip+'?.querySelector("video")?.currentTime>0.25',25000);
+  assert.equal(await ev(manualPanel+'.querySelectorAll("video").length'),1);
+  console.log("PASS: actual local range-stream video timeline advances after failed-load retry.");
 } finally {
   socket?.close();
   for(const child of [chrome,server])if(child?.exitCode===null){child.kill();await Promise.race([once(child,'exit'),sleep(2000)]);}
