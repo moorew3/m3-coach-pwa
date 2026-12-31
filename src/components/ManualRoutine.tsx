@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { seekableExerciseVideoUrl } from "@/lib/exercise-video-url";
 import { REST_PRESETS, readManualRest, restRemaining, restStatus, startRest, pauseRest, resumeRest, extendRest, clearRest, pairJustCompleted, type ManualRest } from "@/v2/manual-rest";
 import { approvedCoachMedia } from "@/v2/approved-coach-media";
 import { recoveredMotionFor } from "@/v2/recovered-motion-media";
@@ -54,17 +55,33 @@ function PicturePair({move}:{move:Move}){
  </figure>;
 }
 
-function Reference({m}:{m:Move}){
+function Reference({m,active,onToggle}:{m:Move;active:boolean;onToggle:()=>void}){
   const ex=lookup(m);
   const approved=approvedCoachMedia(ex), recovered=recoveredMotionFor(ex);
   const candidate=originalMovementCycleHold(ex.motionKey)?undefined:sessionDemoPreview(ex);
-  const url=approved?.url??recovered?.url??candidate?.url;
+  const raw=approved?.url??recovered?.url??candidate?.url;
+  const url=seekableExerciseVideoUrl(raw);
   const [failed,setFailed]=useState(false);
+  const [attempt,setAttempt]=useState(0);
+  const [ready,setReady]=useState(false);
+  useEffect(()=>{setFailed(false);setReady(false);},[active,url,attempt]);
   if(PICTURES[m.id])return null;
-  return <div className="shrink-0 w-28 sm:w-36">
-    {url&&!failed?<video className="aspect-[4/3] w-full rounded-lg bg-black object-contain" src={url} preload="metadata" muted playsInline controls aria-label={m.name+" movement reference"} onLoadedMetadata={e=>{try{e.currentTarget.currentTime=Math.min(.5,e.currentTarget.duration/2);}catch{/* native first frame */}}} onError={()=>setFailed(true)}/>:<div className="flex aspect-[4/3] w-full items-center justify-center rounded-lg bg-black/30 p-2 text-center text-xs text-white/55">{m.ref?"Picture guide linked below":"Exact visual pending"}</div>}
-    {url&&!failed&&<p className="mt-1 text-[10px] text-white/60">{approved?"Existing approved clip":recovered?"Existing athlete reference":"Review-only reference"}</p>}
-    {m.ref&&<a href={m.ref} target="_blank" rel="noreferrer" className="mt-1 block text-xs text-cyan-200 underline">Open picture guide</a>}
+  if(!url)return <p className="mt-2 text-xs text-white/65">Exact visual pending.</p>;
+  const poster="/media/manual-guides/"+m.id+".jpg";
+  return <div className="mt-2" data-testid={"manual-clip-"+m.id}>
+    {!active?<button type="button" onClick={onToggle} className="flex w-full items-center gap-3 rounded-xl border border-white/15 bg-black/30 p-2 text-left" aria-label={"Play "+m.name+" demonstration"}>
+      <img src={poster} className="h-28 w-24 shrink-0 rounded-lg object-contain" alt={m.name+" frame from the existing demonstration"} loading="lazy"/>
+      <div><p className="text-sm font-bold text-cyan-100">▶ Play demonstration</p><p className="mt-1 text-xs text-white/65">{approved?"Existing approved clip":recovered?"Existing athlete reference":"Review-only reference"}</p></div>
+    </button>:<div className="rounded-xl border border-cyan-300/30 bg-black p-2">
+      <video key={url+":"+attempt} className="mx-auto block max-h-[55vh] w-full rounded-lg bg-black object-contain" src={attempt>0?url+(url.includes("?")?"&":"?")+"retry="+attempt:url} poster={poster} preload="auto" autoPlay muted playsInline controls aria-label={m.name+" movement reference"} onCanPlay={()=>{setReady(true);setFailed(false);}} onError={()=>{setFailed(true);setReady(false);}}/>
+      {failed?<p role="alert" className="mt-1 text-xs text-rose-200">The clip could not load. Retry or open it separately.</p>:<p className="mt-1 text-xs text-white/65">{ready?"Use the video controls to play, pause or seek.":"Loading clip… tap the video play control if needed."}</p>}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" className={btn} onClick={()=>{setFailed(false);setReady(false);setAttempt(a=>a+1);}}>Retry clip</button>
+        <button type="button" className={btn} onClick={onToggle}>Close clip</button>
+        <a href={url} target="_blank" rel="noreferrer" className={btn+" inline-flex items-center"}>Open video separately</a>
+      </div>
+    </div>}
+    {candidate?.credit&&<p className="mt-1 text-[10px] text-white/60"><a href={candidate.creditUrl} target="_blank" rel="noreferrer" className="underline">{candidate.credit}</a></p>}
   </div>;
 }
 export function ManualRoutine({permitted}:{permitted:boolean}){
@@ -73,6 +90,9 @@ export function ManualRoutine({permitted}:{permitted:boolean}){
  const [notice,setNotice]=useState("");
  const [previous,setPrevious]=useState<WorkoutLog[]>([]);
  const [open,setOpen]=useState(false);
+ const [activeClip,setActiveClip]=useState<string|null>(null);
+ const toggleClip=(id:string)=>setActiveClip(old=>old===id?null:id);
+ useEffect(()=>{setActiveClip(null);},[open,draft?.mode,draft?.id]);
  const [now,setNow]=useState(0);
  const expiredAlert=useRef<number|null>(null);
  const rest=readManualRest(draft?.rest);
@@ -108,7 +128,7 @@ export function ManualRoutine({permitted}:{permitted:boolean}){
    }catch(e){setError(e instanceof Error?e.message:"Unable to save history. No records were replaced.");}
  }
  function renderMove(m:Move){const recent=previous.flatMap(l=>effectiveSets(l)).find(s=>s.exerciseId===m.id&&s.reps!==null&&s.actualLbs!==null);
- return <div key={m.id} className={card}><div className="flex gap-3 items-start"><Reference m={m}/><div className="min-w-0 flex-1"><h4 className="text-sm font-black">{m.name}</h4><p className="text-xs text-cyan-200">{m.sets} × {m.reps}</p>{recent&&<p className="mt-2 text-xs text-white/75">Last recorded: {recent.actualLbs} lb × {recent.reps}</p>}</div></div><PicturePair move={m}/>
+ return <div key={m.id} className={card}><div className="flex gap-3 items-start"><div className="min-w-0 flex-1"><h4 className="text-sm font-black">{m.name}</h4><p className="text-xs text-cyan-200">{m.sets} × {m.reps}</p>{recent&&<p className="mt-2 text-xs text-white/75">Last recorded: {recent.actualLbs} lb × {recent.reps}</p>}</div></div><PicturePair move={m}/><Reference m={m} active={activeClip===m.id} onToggle={()=>toggleClip(m.id)}/>
  <div className="mt-3 space-y-2">{Array.from({length:m.sets},(_,i)=>{const key=m.id+":"+i,entry=draft?.entries[key]??{reps:"",lbs:"",done:false};return <div className="grid grid-cols-[30px_1fr_1fr_44px] gap-2 items-center" key={key}>
  <span className="text-xs text-white/65">{i+1}</span><label className="text-[10px] text-white/75">Reps<input aria-label={m.name+" set "+(i+1)+" actual reps"} type="number" min="1" step="1" value={entry.reps} onChange={e=>edit(key,{reps:e.target.value,done:false})} className={input}/></label>
  <label className="text-[10px] text-white/75">lb<input aria-label={m.name+" set "+(i+1)+" actual pounds"} type="number" min="0" step="any" value={entry.lbs} onChange={e=>edit(key,{lbs:e.target.value,done:false})} className={input}/></label>
@@ -129,7 +149,7 @@ export function ManualRoutine({permitted}:{permitted:boolean}){
 </div>
  <p className="text-sm font-bold">{draft.day} · {Object.values(draft.entries).filter(e=>e.done).length} strength sets checked</p>
  <label className="block text-xs text-white/75">Workout date<input className={input} type="date" aria-label="Manual workout date" value={draft.day} onChange={e=>change({...draft,day:e.target.value})}/></label>
- {draft.mode==="strength"?<><p className="text-xs text-white/75">Plan: 4 min warm-up, six blocks, 2 min cool-down. Alternate paired moves each round; rest 30–45 seconds after a pair or longer as needed. 38 min is an estimate, do not rush. Stop or omit sets rather than forcing the clock.</p>{groups.map(g=><div key={g.title}><h3 className="my-2 text-sm font-black text-cyan-200">{g.title} · {g.time}</h3><div className="grid gap-2 md:grid-cols-2">{g.moves.map(renderMove)}</div></div>)}</>:<><div className={card}><div className="flex gap-3"><Reference m={treadmill}/><div><h3 className="font-bold">Treadmill</h3><p className="text-xs">5 min easy + 20 min brisk + 5 min easy; flat only if cleared.</p></div></div><label className="mt-2 block text-xs">Actual treadmill minutes<input className={input} type="number" aria-label="Actual treadmill minutes" min="0" step="any" value={draft.walkMinutes} onChange={e=>change({...draft,walkMinutes:e.target.value})}/></label></div><p className="text-xs text-white/65">Optional abs, not necessary every day.</p>{renderMove({...abs,sets:2})}</>}
+ {draft.mode==="strength"?<><p className="text-xs text-white/75">Plan: 4 min warm-up, six blocks, 2 min cool-down. Alternate paired moves each round; rest 30–45 seconds after a pair or longer as needed. 38 min is an estimate, do not rush. Stop or omit sets rather than forcing the clock.</p>{groups.map(g=><div key={g.title}><h3 className="my-2 text-sm font-black text-cyan-200">{g.title} · {g.time}</h3><div className="grid gap-2 md:grid-cols-2">{g.moves.map(renderMove)}</div></div>)}</>:<><div className={card}><div className="flex gap-3"><div><h3 className="font-bold">Treadmill</h3><p className="text-xs">5 min easy + 20 min brisk + 5 min easy; flat only if cleared.</p></div></div><Reference m={treadmill} active={activeClip===treadmill.id} onToggle={()=>toggleClip(treadmill.id)}/><label className="mt-2 block text-xs">Actual treadmill minutes<input className={input} type="number" aria-label="Actual treadmill minutes" min="0" step="any" value={draft.walkMinutes} onChange={e=>change({...draft,walkMinutes:e.target.value})}/></label></div><p className="text-xs text-white/65">Optional abs, not necessary every day.</p>{renderMove({...abs,sets:2})}</>}
  <label className="block text-xs text-white/75">Actual total minutes<input className={input} type="number" aria-label="Actual total minutes" min="1" step="any" value={draft.minutes} onChange={e=>change({...draft,minutes:e.target.value})}/></label>
  <label className="block text-xs text-white/75">Session notes (optional)<textarea value={draft.notes} maxLength={500} onChange={e=>change({...draft,notes:e.target.value})} className={input}/></label>
  <button type="button" className={btn+" w-full"} onClick={finish}>Save completed workout</button><a href="/progress" className="block text-center text-sm text-cyan-200 underline">Open Flex Progress / history</a>
